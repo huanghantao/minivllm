@@ -5,9 +5,13 @@ language = "zh"
 src = ".book-src"
 description = "参考 vLLM 源码，用 PyTorch 从零手写一个能跑真实模型的 LLM 推理引擎"
 
+[preprocessor.math]
+command = "python3 scripts/mdbook_math.py"
+renderers = ["html"]
+
 [output.html]
 # 不用内置 mathjax-support（它引的是 cdnjs 的 MathJax 2.7.1，老且网络不稳）；
-# 由 theme/head.hbs 加载 jsdelivr 的 MathJax 3。
+# math 预处理器保护 TeX，再由 theme/head.hbs 加载 MathJax 3 排版。
 smart-punctuation = true
 git-repository-url = ""
 
