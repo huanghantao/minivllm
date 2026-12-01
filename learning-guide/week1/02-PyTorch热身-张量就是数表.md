@@ -43,8 +43,11 @@ PyTorch 没用过？没关系。整个 PyTorch 里你 90% 的时间只跟一样�
 return torch.tensor(data, dtype=dtype)
 ```
 
-`torch.tensor([[1, 2], [3, 4]])` 会做两件事：数清形状（2 行 2 列），
-把每个数转成 `dtype` 指定的类型（默认 `torch.float32`，即小数）。
+`torch.tensor([[1, 2], [3, 4]], dtype=torch.float32)` 会做两件事：数清形状（2 行 2 列），
+把每个数转成 `dtype` 指定的类型（这里是 `torch.float32`，即浮点数）。
+**默认用 `float32` 是我们给 `make_tensor` 定的规则。** 直接调用 `torch.tensor` 而不写
+`dtype` 时，PyTorch 会从数据推断类型：上面这样的整数列表会得到 `torch.int64`。
+后面的 token id 正好需要整数类型，因为它们是编号。
 
 配套的两个小跟班：
 
@@ -58,7 +61,7 @@ torch.ones((2, 3))    # 2 行 3 列全 1
 
 > 💡 你可能会问：为什么默认是 `float32` 小数，不是整数？
 >
-> 因为神经网络里的一切都是小数运算（权重、概率、中间结果），`float32` 是默认工作类型。
+> 因为权重、概率、隐藏向量主要用浮点数表示，本课程的张量热身先用 `float32`。
 > 后面还会见到 `bfloat16`（一半体积、精度略低，跑大模型省内存，第 3 章加载 Qwen3 就用它）
 > 和 `int64`（token id 是整数编号）。现在只需记住：**dtype 决定每个格子占多少内存、能装什么样的数。**
 
@@ -297,37 +300,87 @@ def matmul(a, b):
 > 📌 划重点：矩阵乘不用你写循环，`@` 一个符号搞定。但"对应相乘再相加"这个直觉
 > 要留着——Week 2 的注意力打分，本质上就是一大堆矩阵乘。
 
-### 还有一种运算不是相乘：查表
+### 查表：把每个 token id 换成一整行数
 
-矩阵乘要求中间两维相等，所以下面这段一定报错：
+想象去储物柜取东西：拿到编号 2，就打开 2 号柜。编号用来**选哪一格**，
+不用拿它与柜子里的东西相乘。模型把 token id 变成向量，做的就是这样的**查表**。
 
-```python
-ids = torch.tensor([[1, 2]])      # (1, 2)：两个 token 的编号
-emb = torch.randn(8, 4)           # (8, 4)：词表，8 个词、每个 4 维
-ids @ emb
-# RuntimeError: mat1 and mat2 shapes cannot be multiplied (1x2 and 8x4)
-```
+先分清两个名字：**词表**规定“哪个 token 对应哪个 id”；**嵌入权重表**
+（embedding weight）为每个 id 保存一行浮点数。假设词表有 8 个 token，
+每行向量有 4 个数，那么嵌入权重表的形状就是 `(8, 4)`。
 
-2 和 8 配不上对。但模型第一步就要把"一串 id"和"一张词表"凑到一起，用的不是乘法，
-是**查表**——就是 2.3 节的 `t[i]`，一次取多行：
+下面故意用整齐的小数字，方便你核对行号；真实模型里的这些数是训练学出来的：
 
 ```python
-emb[ids]      # 每个 id 当行号，整行取出来
-# (1, 2) → (1, 2, 4)
+import torch
+
+ids = torch.tensor([[1, 2]], dtype=torch.long)  # (1, 2)：一句话，两个编号
+embedding_weight = torch.tensor([
+    [ 0.,  1.,  2.,  3.],   # token 0 的向量
+    [ 4.,  5.,  6.,  7.],   # token 1 的向量
+    [ 8.,  9., 10., 11.],   # token 2 的向量
+    [12., 13., 14., 15.],
+    [16., 17., 18., 19.],
+    [20., 21., 22., 23.],
+    [24., 25., 26., 27.],
+    [28., 29., 30., 31.],
+])
+
+vectors = embedding_weight[ids]
+print(vectors)
+# tensor([[[ 4.,  5.,  6.,  7.],
+#          [ 8.,  9., 10., 11.]]])
+print(tuple(vectors.shape))
+# (1, 2, 4)
 ```
 
-| 运算 | 对齐什么 | 形状规则 |
+`torch.long` 就是 `torch.int64`。`embedding_weight[ids]` 把 `ids` 中的每个整数
+当作行号：位置 0 的编号是 1，就取第 1 行；位置 1 的编号是 2，就取第 2 行。
+**原来的 1 句话、2 个位置都保留，每个位置从一个编号变成了 4 个数。**
+
+这也是后面 [`nn.Embedding`](https://docs.pytorch.org/docs/stable/generated/torch.nn.Embedding.html)
+的核心用法：输入整数 id，取出相应的向量。
+
+| 运算 | 输入里的数起什么作用 | 形状规则 |
 |---|---|---|
-| 矩阵乘 `a @ b` | `a` 的最后一维 = `b` 的倒数第二维 | `(m, k) @ (k, n)` → `(m, n)` |
-| 查表 `table[idx]` | 只要 `idx` 的值落在 `[0, 行数)` | 输入形状不变，末尾追加表的列数 |
+| 二维矩阵乘 `a @ b` | 参与乘加；中间的 `k` 必须相等 | `(m, k) @ (k, n)` → `(m, n)` |
+| 从二维表查行 `table[ids]` | 作为整数行号；token id 必须满足 `0 ≤ id < V` | 表为 `(V, E)` 时，`ids` 的形状后追加 `E` |
 
-判据只有一条：**参与运算的是数值还是下标**——数值走矩阵乘，下标走查表。
+这里的 `E` 是每个向量有多少个数，也叫**嵌入维度**；后面的 MiniTransformer 用
+`hidden_size` 指定它。本例 `E=4`，所以 `(1, 2)` 查表后得到 `(1, 2, 4)`。
+`ids @ embedding_weight` 的两个形状 `(1, 2)` 和 `(8, 4)` 不满足矩阵乘规则；
+即使碰巧输入了 8 个 token，拿编号直接做乘加，也不是按编号取行的操作。
 
-> 💡 查表也能写成矩阵乘：把 id 展开成长度 `V` 的 one-hot，
-> `one_hot(ids, V) @ emb` 与 `emb[ids]` 完全相等。对上的正是 `V`，不是 `2`。
+<details>
+<summary>可选：查表为什么又能写成 one-hot 的矩阵乘？</summary>
 
-模型的第一步和最后一步各用一种：id → 向量是查表，向量 → 词表分数是矩阵乘。
-第 3 章的 `(1, 2) → (1, 2, 8)` 会用到这两步。
+**one-hot** 是一种编号的表示法：用长度为 `V` 的向量表示一个 id，只有该 id 对应
+的位置是 1，其余全是 0。比如 `V=8` 时，id 2 表示为 `[0, 0, 1, 0, 0, 0, 0, 0]`。
+拿它与嵌入权重表相乘，只有第 2 行被乘以 1，其余行都乘以 0，结果就是取第 2 行。
+
+接着上面的代码跑：
+
+```python
+import torch.nn.functional as F
+
+one_hot = F.one_hot(ids, num_classes=8).to(dtype=embedding_weight.dtype)
+print(tuple(one_hot.shape))
+# (1, 2, 8)
+torch.testing.assert_close(one_hot @ embedding_weight, vectors)
+```
+
+[`F.one_hot`](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.one_hot.html)
+返回整数张量，所以先用 `.to(dtype=...)` 转成与权重相同的浮点类型；
+`torch.testing.assert_close` 检查两种写法的结果是否一致，不一致就报错。
+这次矩阵乘是 `(1, 2, 8) @ (8, 4)`，对齐的是词表大小 `8`。
+
+这个写法帮助理解数学上的等价关系。模型用嵌入层按编号取行，省去为每个输入位置
+展开 `V` 个数的步骤；词表很大时，这能避免构造巨大的 one-hot 张量。
+
+</details>
+
+> 📌 划重点：**查表让每个位置得到一个向量，位置数不变。**
+> 模型怎样把向量进一步变成词表分数，第 3 章再接上。
 
 ---
 
@@ -338,9 +391,9 @@ emb[ids]      # 每个 id 当行号，整行取出来
 - `cpu`：住在内存里，用 CPU 算；
 - `mps`：住在 Mac 的 GPU 显存里，用 GPU 算（Apple Silicon 的 GPU 后端叫 MPS）。
 
-为什么要把表搬到 GPU？因为矩阵乘这种"成千上万次乘加"的活，
-GPU 几千个小核一起干，比 CPU 快一个数量级。LLM 推理基本上就是"矩阵乘加查表的海洋"，
-所以模型和输入都要先搬上 GPU 再算。
+为什么要把表搬到 GPU？因为 GPU 擅长把矩阵乘里的大量乘加并行执行，
+而 LLM 的计算中有大量矩阵乘。实际能快多少，要看模型大小、输入长度和硬件；
+小张量甚至可能在 CPU 上更快。选用 GPU 时，模型和输入都要搬到对应设备。
 
 搬运用 `.to()`：
 
