@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>从 attention 到 logits：因果掩码交互实验</title>
+  <title>从生成循环到因果自注意力</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -123,6 +123,12 @@
       border-color: var(--red);
       background: var(--red-soft);
     }
+    .token.blocked {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .token.blocked strong { text-decoration: line-through; }
     .token strong { display: block; font-size: 20px; }
     .token small { color: var(--muted); }
     .arrow {
@@ -239,7 +245,7 @@
       .stage { min-height: 600px; }
       .arrow { transform: rotate(90deg); }
       .flow { flex-direction: column; align-items: center; }
-      .box { width: 100%; max-width: none; }
+      .box { flex: 0 1 auto; width: 100%; max-width: none; min-width: 0; }
       .token { min-width: 72px; padding: 9px 5px; }
       .logits-table { font-size: 13px; }
       .logits-table th,
@@ -249,84 +255,79 @@
 </head>
 <body>
   <main>
-    <h1>从 attention 到 logits，再到因果掩码</h1>
-    <p class="subtitle">沿同一份数据走四步；点击步骤切换。所有数字都来自图中的教学矩阵乘。</p>
+    <h1>从生成循环到因果自注意力</h1>
+    <p class="subtitle">沿一次模型调用理解位置、前缀、训练和生成。向量与分数仅用于示意数据流。</p>
 
     <nav class="steps" aria-label="演示步骤">
-      <button type="button" data-step="0" aria-pressed="true">1　注意力输出</button>
-      <button type="button" data-step="1" aria-pressed="false">2　变成 logits</button>
-      <button type="button" data-step="2" aria-pressed="false">3　生成一个 token</button>
-      <button type="button" data-step="3" aria-pressed="false">4　训练为何会泄题</button>
+      <button type="button" data-step="0" aria-pressed="true">1　走进 model(ids)</button>
+      <button type="button" data-step="1" aria-pressed="false">2　每个位置的前缀</button>
+      <button type="button" data-step="2" aria-pressed="false">3　训练与生成</button>
+      <button type="button" data-step="3" aria-pressed="false">4　生成的下一轮</button>
     </nav>
 
     <div class="stage" aria-live="polite">
       <section class="panel" data-panel="0">
-        <h2>第 1 步：Attention 只更新两个已有位置的向量</h2>
+        <h2>第 1 步：generate_naive 调用模型，模型内部执行自注意力</h2>
         <div class="token-row" aria-label="两个输入 token">
           <div class="token"><strong>我</strong><small>位置 0</small></div>
           <div class="token query"><strong>爱</strong><small>位置 1</small></div>
         </div>
         <div class="flow" style="margin-top:18px">
-          <div class="box"><strong>Embedding</strong><br><code>(1, 2) → (1, 2, 4)</code></div>
+          <div class="box"><strong>Embedding + 位置</strong><br>两个 id → 两个初始向量</div>
           <div class="arrow" aria-hidden="true">→</div>
-          <div class="box vector"><strong>h₀：表示 [我]</strong><br><code>[0.2, 2.4, 0.1, −0.3]</code></div>
-          <div class="box vector"><strong>h₁：表示 [我, 爱]</strong><br><code>[0.1, 0.4, 3.2, 0.5]</code></div>
+          <div class="box vector"><strong>多层 Transformer</strong><br>自注意力结合上下文<br>其他模块继续加工</div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="box logits"><strong>lm_head → logits</strong><br>每个位置一排词表分数</div>
         </div>
-        <p class="shape">Attention 前后都是 2 个位置；它没有生成第 3 个 token。</p>
-        <div class="takeaway"><strong>此时还没有候选词分数。</strong> h₀、h₁ 只是隐藏向量，不是“爱”和“吃”两个新词。</div>
+        <p class="shape">model(ids) 输入两个位置，也返回两个位置的 logits。</p>
+        <div class="takeaway">自注意力更新已有位置的向量；<strong>生成循环</strong>从最后一排 logits 中选 token，再拼接到 ids 后面。</div>
       </section>
 
       <section class="panel" data-panel="1" hidden>
-        <h2>第 2 步：lm_head 给每个隐藏向量翻译出一整排词表分数</h2>
+        <h2>第 2 步：Q、K、V 来自同一份 x，各个位置只读取自己的前缀</h2>
         <div class="flow">
-          <div class="box vector"><strong>h₀、h₁</strong><br><code>每个长度 4</code></div>
+          <div class="box"><strong>x：四个位置的表示</strong><br>[我, 爱, 吃, 苹果]</div>
           <div class="arrow" aria-hidden="true">→</div>
-          <div class="box head"><strong>lm_head</strong><br><code>Linear(4, 5)</code></div>
+          <div class="box head"><strong>三套投影</strong><br>q_proj / k_proj / v_proj</div>
           <div class="arrow" aria-hidden="true">→</div>
-          <div class="box logits"><strong>logits</strong><br><code>形状 (1, 2, 5)</code></div>
+          <div class="box vector"><strong>Q、K、V</strong><br>各有四个对应位置的向量</div>
         </div>
-        <table class="logits-table" aria-label="每个位置的词表 logits" style="margin-top:20px">
-          <thead><tr><th>位置</th><th>我</th><th>爱</th><th>吃</th><th>苹果</th><th>EOS</th></tr></thead>
-          <tbody>
-            <tr><th>位置 0</th><td>0.2</td><td class="winner">2.4</td><td>0.1</td><td>−0.3</td><td>−2.4</td></tr>
-            <tr class="last-row"><th>位置 1</th><td>0.1</td><td>0.4</td><td class="winner">3.2</td><td>0.5</td><td>−4.2</td></tr>
-          </tbody>
-        </table>
-        <div class="takeaway">序列仍然只有 2 个位置；变化的是每个位置现在都有 <strong>5 个候选 token 的分数</strong>。</div>
+        <div class="choice" role="group" aria-label="选择 query 位置">
+          <button type="button" data-query="0" aria-pressed="false">query 0：我</button>
+          <button type="button" data-query="1" aria-pressed="true">query 1：爱</button>
+          <button type="button" data-query="2" aria-pressed="false">query 2：吃</button>
+          <button type="button" data-query="3" aria-pressed="false">query 3：苹果</button>
+        </div>
+        <div class="choice" role="group" aria-label="是否使用因果掩码">
+          <button type="button" data-mask="on" aria-pressed="true">遵守因果掩码</button>
+          <button type="button" data-mask="off" aria-pressed="false">去掉掩码观察</button>
+        </div>
+        <p class="shape" data-query-summary>位置 1“爱”的前缀是 [我, 爱]；下列为各 key/value 的来源位置。</p>
+        <div class="token-row" aria-label="当前 query 面对的 key/value 来源位置">
+          <div class="token" data-source="0"><strong>我</strong><small>0 · 允许</small></div>
+          <div class="token query" data-source="1"><strong>爱</strong><small>1 · 允许</small></div>
+          <div class="token blocked" data-source="2"><strong>吃</strong><small>2 · 禁止</small></div>
+          <div class="token blocked" data-source="3"><strong>苹果</strong><small>3 · 禁止</small></div>
+        </div>
+        <div class="read-path safe" data-mask-result>允许读取 [我, 爱]；右侧“吃、苹果”的权重为 0。</div>
+        <div class="takeaway">“未来”相对于所选 query 的位置而言。<strong>同一个 token 对前面的 query 是未来，对后面的 query 可以是过去。</strong></div>
       </section>
 
       <section class="panel" data-panel="2" hidden>
-        <h2>第 3 步：generate_naive 只取最后一排，才真正选出一个新 token</h2>
-        <div class="flow">
-          <div class="box logits"><strong>logits[0, −1, :]</strong><br><code>[0.1, 0.4, 3.2, 0.5, −4.2]</code></div>
-          <div class="arrow" aria-hidden="true">→</div>
-          <div class="box head"><strong>argmax</strong><br>最大下标 = 2</div>
-          <div class="arrow" aria-hidden="true">→</div>
-          <div class="token answer"><strong>吃</strong><small>新 token</small></div>
-          <div class="arrow" aria-hidden="true">→</div>
-          <div class="box"><strong>[我, 爱, 吃]</strong><br>拼回 input_ids</div>
-        </div>
-        <div class="takeaway"><strong>序列长度到这里才从 2 变成 3。</strong> Attention 和 lm_head 都不会自行把 token 接到句尾；这是生成循环的工作。</div>
-      </section>
-
-      <section class="panel" data-panel="3" hidden>
-        <h2>第 4 步：训练调用和生成调用不是同一个 input_ids</h2>
-        <div class="choice" role="group" aria-label="是否使用因果掩码">
-          <button type="button" data-mask="off" aria-pressed="true">无掩码</button>
-          <button type="button" data-mask="on" aria-pressed="false">有因果掩码</button>
-        </div>
+        <h2>第 3 步：同一台模型，训练更新参数，生成使用已有参数</h2>
         <div class="comparison">
           <article class="lane">
-            <h3>真实生成 A</h3>
+            <h3>生成：只有当前前缀</h3>
             <code>A = model([我, 爱])[0, 1, :]</code>
             <div class="token-row" style="margin-top:14px">
               <div class="token"><strong>我</strong><small>位置 0</small></div>
               <div class="token query"><strong>爱</strong><small>位置 1</small></div>
             </div>
-            <div class="read-path safe">h₁ 只能汇总 [我, 爱]</div>
+            <p>最后一排 logits → 选一个 token → 接回 ids。</p>
+            <div class="read-path safe">模型参数保持不变；Q、K、V 和 logits 根据输入计算。</div>
           </article>
           <article class="lane">
-            <h3>并行训练 B</h3>
+            <h3>训练：一次处理整段文本</h3>
             <code>B = model([我, 爱, 吃, 苹果])[0, 1, :]</code>
             <div class="token-row" style="margin-top:14px">
               <div class="token"><strong>我</strong><small>0</small></div>
@@ -334,10 +335,30 @@
               <div class="token answer"><strong>吃</strong><small>2 · 答案</small></div>
               <div class="token"><strong>苹果</strong><small>3</small></div>
             </div>
-            <div class="read-path leak" data-mask-result>h₁ 可以读取 V吃：attention[1, 2] 可能接近 1</div>
+            <p>前三排 logits 分别对比“爱、吃、苹果” → loss → 反向传播。</p>
+            <div class="read-path safe">优化器更新模型参数；每个位置仍只能读取自己的前缀。</div>
           </article>
         </div>
-        <div class="equation" data-equation>无掩码：B 可能依赖“吃”，所以训练的 B ≠ 生成的 A</div>
+        <div class="equation" data-equation>因果规则下：A 和 B 的位置 1 都只根据 [我, 爱] 预测后继。</div>
+        <p class="shape">A、B 对照的是相同参数、相同位置编号下的前缀依赖；预测值的比较使用推理模式。</p>
+      </section>
+
+      <section class="panel" data-panel="3" hidden>
+        <h2>第 4 步：生成进入下一轮，模型仍按相同规则计算</h2>
+        <div class="token-row" aria-label="下一轮的三个输入位置">
+          <div class="token"><strong>我</strong><small>只读取 [我]</small></div>
+          <div class="token"><strong>爱</strong><small>只读取 [我, 爱]</small></div>
+          <div class="token query"><strong>吃</strong><small>读取 [我, 爱, 吃]</small></div>
+        </div>
+        <p class="shape">第 1 层形成“爱”的表示 → 第 2 层的“吃”会读取这份表示；每层都保持因果范围。</p>
+        <div class="flow" style="margin-top:18px">
+          <div class="box vector"><strong>model([我, 爱, 吃])</strong><br>重新计算各层 Q、K、V</div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="box logits"><strong>最后一排 logits</strong><br>示意最高分候选：“苹果”</div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="box"><strong>[我, 爱, 吃, 苹果]</strong><br>生成循环选词并拼接</div>
+        </div>
+        <div class="takeaway">最后一个 query 可以读取整个当前输入；<strong>前面各个位置仍要保持自己的前缀范围</strong>。旧位置不受新增 token 影响，后面才能用 KV cache 复用已有结果。</div>
       </section>
     </div>
   </main>
@@ -346,31 +367,69 @@
     const stepButtons = [...document.querySelectorAll('[data-step]')];
     const panels = [...document.querySelectorAll('[data-panel]')];
     const maskButtons = [...document.querySelectorAll('[data-mask]')];
+    const queryButtons = [...document.querySelectorAll('[data-query]')];
+    const sourceTokens = [...document.querySelectorAll('[data-source]')];
+    const querySummary = document.querySelector('[data-query-summary]');
     const maskResult = document.querySelector('[data-mask-result]');
     const equation = document.querySelector('[data-equation]');
+    const words = ['我', '爱', '吃', '苹果'];
+    let queryIndex = 1;
+    let maskEnabled = true;
 
     function showStep(index) {
+      // 掩码开关用于第 2 步的读取范围实验；其余步骤展示课程模型的因果计算。
+      if (index !== 1) {
+        maskEnabled = true;
+        renderPermissions();
+      }
       stepButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
       panels.forEach((panel, i) => { panel.hidden = i !== index; });
     }
 
-    function setMask(enabled) {
-      maskButtons.forEach(button => {
-        button.setAttribute('aria-pressed', String((button.dataset.mask === 'on') === enabled));
+    function renderPermissions() {
+      const prefix = words.slice(0, queryIndex + 1).join(', ');
+      const future = words.slice(queryIndex + 1).join('、');
+      const hasFuture = queryIndex < words.length - 1;
+      querySummary.textContent = `位置 ${queryIndex}“${words[queryIndex]}”的前缀是 [${prefix}]；下列为各 key/value 的来源位置。`;
+      queryButtons.forEach(button => {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.query) === queryIndex));
       });
-      maskResult.classList.toggle('leak', !enabled);
-      maskResult.classList.toggle('safe', enabled);
-      if (enabled) {
-        maskResult.textContent = 'mask[1, 2] = False → attention[1, 2] = 0；h₁ 仍只汇总 [我, 爱]';
-        equation.textContent = '有因果掩码：训练位置 1 与真实生成面对相同前缀，所以 A = B';
+      maskButtons.forEach(button => {
+        button.setAttribute('aria-pressed', String((button.dataset.mask === 'on') === maskEnabled));
+      });
+      sourceTokens.forEach(token => {
+        const index = Number(token.dataset.source);
+        const blocked = maskEnabled && index > queryIndex;
+        token.classList.toggle('blocked', blocked);
+        token.classList.toggle('query', index === queryIndex);
+        token.querySelector('small').textContent = `${index} · ${blocked ? '禁止' : '允许'}`;
+        token.setAttribute('aria-label', `位置 ${index}，${words[index]}，${blocked ? '禁止读取' : '允许读取'}`);
+      });
+      maskResult.classList.toggle('leak', !maskEnabled && hasFuture);
+      maskResult.classList.toggle('safe', maskEnabled || !hasFuture);
+      if (maskEnabled) {
+        maskResult.textContent = hasFuture
+          ? `允许读取 [${prefix}]；右侧“${future}”的权重为 0。`
+          : '这是最后一个 query，当前所有 key/value 都在因果范围内，这一行全放行。';
+        equation.textContent = '因果规则下：A 和 B 的位置 1 都只根据 [我, 爱] 预测后继。';
       } else {
-        maskResult.textContent = 'h₁ 可以读取 V吃：attention[1, 2] 可能接近 1';
-        equation.textContent = '无掩码：B 可能依赖“吃”，所以训练的 B ≠ 生成的 A';
+        maskResult.textContent = hasFuture
+          ? `可读取全部四个位置，包括当前 query 右侧的“${future}”。`
+          : '只看当前这一层的最后一行，去掉掩码也没有额外的位置可读。';
+        equation.textContent = '去掉掩码后：B 的位置 1 可以读取“吃、苹果”，相同前缀的预测不再保证一致。';
       }
     }
 
     stepButtons.forEach((button, index) => button.addEventListener('click', () => showStep(index)));
-    maskButtons.forEach(button => button.addEventListener('click', () => setMask(button.dataset.mask === 'on')));
+    maskButtons.forEach(button => button.addEventListener('click', () => {
+      maskEnabled = button.dataset.mask === 'on';
+      renderPermissions();
+    }));
+    queryButtons.forEach(button => button.addEventListener('click', () => {
+      queryIndex = Number(button.dataset.query);
+      renderPermissions();
+    }));
+    renderPermissions();
   </script>
 </body>
 </html>

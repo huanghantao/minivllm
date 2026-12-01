@@ -160,7 +160,7 @@ def parallel_leak():
     ax.text(
         12,
         11.35,
-        "未来 token 明明还没生成，为什么仍然需要因果掩码？",
+        "整段并行训练：每个位置仍然只使用自己的前缀",
         ha="center",
         va="center",
         fontsize=17,
@@ -170,7 +170,7 @@ def parallel_leak():
     ax.text(
         12,
         10.76,
-        "训练和 prompt 的 prefill 会把整段一次送进模型；对较早位置来说，后面的 token 已经在同一张输入表里",
+        "输入 [我, 爱, 吃, 苹果]，位置 1 的训练任务是根据 [我, 爱] 预测“吃”；因果掩码隔离右侧的答案信息",
         ha="center",
         va="center",
         fontsize=10.3,
