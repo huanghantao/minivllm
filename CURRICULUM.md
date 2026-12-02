@@ -108,6 +108,7 @@ minivllm/
 | w2_causal_mask_build.png | i/j 下标通过广播生成下三角 Boolean mask | W2 |
 | w2_causal_mask_pipeline.png | 2×2 分数经 -∞ 与 softmax 变为零权重的完整链条 | W2 |
 | w2_causal_cache_offset.png | KV cache 下长方形 mask 与 offset 的绝对位置换算 | W2 |
+| w2_multihead_split_merge.png | 同一组小矩阵拆头、各头计算权重与加权 V、按词合头和输出投影 | W2 |
 | w3_recompute_waste.png | naive 每步重算整段的浪费 | W3 |
 | w3_speedup.png | 实测：KV cache 快 3.0 倍 | W3 |
 | w3_memory_bill.png | KV cache 内存账（Qwen3-0.6B） | W3 |
@@ -281,7 +282,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 |---|---|
 | 01-注意力-每个词都回头看看.md | 一组小数字贯穿信息汇总、Q/K/V、点积缩放与 softmax；先二维代码再四维张量；最后必须补齐 Attention out → 隐藏向量 → lm_head → logits → generate 的概念桥；实现 scaled_dot_product_attention；图 w2_attention_one_query.png + w2_attention_shape_flow.png + w2_hidden_to_logits_bridge.png |
 | 02-因果掩码-不许偷看未来.md | 先把 `model(prefix)` 的生成调用与 `model(full_sentence)` 的训练调用并排，讲清 shift labels 和“同一位置 logits”的差异，再解释无掩码如何经 V 与 lm_head 抄答案；之后实现 make_causal_mask、手算 2x2、讲 q_len≠kv_len；包含静态图与 causal-mask-lab.html 交互；跑 `pytest tests/test_w2.py -k "mask or sdpa"` |
-| 03-多头与残差-把零件拼成一层.md | 多头=多双眼睛；_split_heads/_merge_heads（已给出，讲透形状）；LayerNorm/残差一句话直觉；MLP |
+| 03-多头与残差-把零件拼成一层.md | 多头=多双眼睛；_split_heads/_merge_heads（已给出，讲透形状）；同一组小矩阵贯穿拆头、各头 QK 转置与加权 V、合头和 o_proj，包含 w2_multihead_split_merge.png 与 multihead-lab.html；LayerNorm/残差一句话直觉；MLP |
 | 04-组装-MiniTransformer诞生.md | embedding（词→坐标）；堆叠 N 层；lm_head；跑 `pytest tests/test_w2.py`；图 w2_transformer_map.png + w2_attention_heatmap.png（我们自己模型的真实权重） |
 | 05-AI联系-这就是vLLM里的model.md | 对照 `vllm/model_executor/models/`；预告 Week 3 的重复计算问题 |
 

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="用一组小矩阵，逐步观察多头注意力的拆头、逐头计算、合头和输出投影。">
+  <title>多头注意力 · 矩阵实验</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --bg: #fff; --surface: #f6f8fb; --text: #202c3c; --muted: #59697c;
+      --line: #d7dfe9; --accent: #185ba4; --accent-bg: #eaf3ff;
+      --h0: #185ba4; --h0-bg: #eaf3ff; --h1: #a54b13; --h1-bg: #fff0e3;
+      --h2: #18704e; --h2-bg: #e8f5ee; --mix: #7040a0; --mix-bg: #f3edfa;
+      --focus: #8d36bb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161c25; --surface: #1e2733; --text: #edf2f8; --muted: #adbcd0;
+        --line: #3b485b; --accent: #91c6ff; --accent-bg: #203854;
+        --h0: #91c6ff; --h0-bg: #203854; --h1: #ffc18d; --h1-bg: #452e20;
+        --h2: #86dab4; --h2-bg: #1d3b30; --mix: #d3b0fa; --mix-bg: #342744;
+        --focus: #d3b0fa;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    main { max-width: 1260px; margin: auto; padding: 28px; }
+    h1 { margin: 4px 0 10px; font-size: clamp(1.6rem, 3.2vw, 2.2rem); line-height: 1.3; letter-spacing: -.03em; }
+    h2 { margin: 0 0 8px; font-size: 1.3rem; line-height: 1.5; }
+    h3 { margin: 0 0 12px; font-size: 1rem; }
+    p { margin: 8px 0 16px; }
+    .eyebrow, .muted, .legend, .footnote { color: var(--muted); font-size: .875rem; }
+    .eyebrow { letter-spacing: .06em; margin: 0; }
+    .intro { color: var(--muted); max-width: 840px; }
+    code { font: .9em/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .settings { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+    .choices { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .choices-label { font-size: .875rem; margin-right: 4px; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    .choice, .nav-button { min-height: 40px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+    button:hover { filter: brightness(.97); }
+    button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .choice[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 650; }
+    button:disabled { opacity: .4; cursor: default; }
+    .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 8px 0 24px; }
+    .step { text-align: left; padding: 12px; min-height: 78px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+    .step[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border: 2px solid var(--accent); padding: 11px; }
+    .step strong { display: block; font-size: .95rem; }
+    .step code { display: block; font-size: .8rem; margin-top: 4px; }
+    .grid { display: grid; gap: 16px; align-items: start; }
+    .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--bg); }
+    .card.tint { background: var(--surface); }
+    .card > :last-child { margin-bottom: 0; }
+    .matrix { width: 100%; table-layout: fixed; border-spacing: 3px; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    .matrix caption { text-align: left; margin: 4px 0 10px; font-weight: 650; font-size: .95rem; }
+    .matrix th { font-weight: 450; color: var(--muted); font-size: .8rem; padding: 3px 0; }
+    .matrix thead th:first-child, .matrix tbody th { width: 2rem; }
+    .matrix td { padding: 6px 2px; text-align: center; background: var(--surface); border-radius: 3px; line-height: 1.7; }
+    .matrix td.h0, .h0 { color: var(--h0); background: var(--h0-bg); }
+    .matrix td.h1, .h1 { color: var(--h1); background: var(--h1-bg); }
+    .matrix td.h2, .h2 { color: var(--h2); background: var(--h2-bg); }
+    .matrix td.mix { color: var(--mix); background: var(--mix-bg); }
+    .matrix td.masked { color: var(--muted); background: var(--surface); }
+    .matrix tr.tracked td { box-shadow: inset 0 -2px 0 currentColor; }
+    .matrix td.selected { outline: 2px solid var(--focus); outline-offset: -1px; font-weight: 750; }
+    .matrix td:has(button) { padding: 0; }
+    .cell { width: 100%; min-height: 36px; border: 0; background: transparent; padding: 6px 0; border-radius: 3px; color: inherit; font: inherit; }
+    .matrix small { display: block; font-size: .7rem; line-height: 1; padding-bottom: 5px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+    .legend span { border-left: 4px solid currentColor; padding-left: 7px; background: transparent; }
+    .callout { padding: 13px 16px; background: var(--accent-bg); border-left: 3px solid var(--accent); border-radius: 0 7px 7px 0; margin-top: 18px; overflow-wrap: anywhere; }
+    .callout p { margin: 2px 0; }
+    .code-line { background: var(--surface); padding: 12px 15px; border: 1px solid var(--line); border-radius: 7px; margin: 16px 0; }
+    .grouped { display: grid; gap: 12px; margin: 14px 0; }
+    .token-groups { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+    .token-label { flex: 0 0 30px; align-self: center; font-size: .875rem; }
+    .vector { flex: 1; min-width: 0; padding: 9px 5px; border: 1px solid currentColor; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+    .vector code { font-size: .875rem; }
+    .vector small { display: block; font-size: .8rem; }
+    .vector .trace { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; font-weight: 750; }
+    .heads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-top: 16px; }
+    .head-summary { text-align: left; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+    .head-summary[aria-pressed="true"] { border: 2px solid currentColor; padding: 11px 13px; }
+    .head-summary strong { display: block; margin-bottom: 8px; }
+    .bar-row { display: grid; grid-template-columns: 1.5rem 1fr 3rem; gap: 8px; align-items: center; font-size: .875rem; }
+    .bar-track { height: 7px; background: var(--bg); border-radius: 2px; overflow: hidden; }
+    .bar { height: 100%; background: currentColor; }
+    .control-row { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 16px 0; }
+    .mini-pair { display: flex; gap: 12px; align-items: start; flex-wrap: wrap; }
+    .mini-pair > div { flex: 1 1 125px; min-width: 0; }
+    .equation { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .detail { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: .875rem; }
+    .detail p { margin: 6px 0; }
+    footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 24px; }
+    footer p { margin: 0; }
+    .footnote { margin-top: 18px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 1000px) {
+      .grid.three { grid-template-columns: 1fr; }
+      .grid.projections { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid.projections .card { padding: 10px; }
+      .grid.projections .matrix { border-spacing: 2px; }
+      .grid.projections .matrix td { padding: 6px 0; }
+    }
+    @media (max-width: 760px) {
+      main { padding: 18px 14px; }
+      .grid.two, .grid.projections { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+      .step { padding: 9px; min-height: 72px; }
+      .step[aria-pressed="true"] { padding: 8px; }
+      .card { padding: 12px; }
+      .matrix { border-spacing: 2px; }
+      .matrix td { padding: 6px 0; }
+      .vector code { font-size: .8rem; }
+      .token-groups { gap: 4px; }
+      .token-label { flex-basis: 22px; }
+      footer { flex-wrap: wrap; }
+      footer p { order: 3; width: 100%; text-align: center; }
+    }
+    @media print {
+      .settings, .steps, footer, .footnote { display: none; }
+      main { padding: 0; }
+      .card { break-inside: avoid; }
+      .callout { border: 1px solid #aaa; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">WEEK 2 / 第 3 章</p>
+      <h1>多头注意力 · 矩阵实验</h1>
+      <p class="intro">把每个词的特征分给不同的头，各头处理完整序列，再把同一个词的结果拼回去。沿着“我、爱、吃”这三个位置，看看每一步的数字和形状。</p>
+    </header>
+    <div class="settings">
+      <span class="muted">B = 1 句 · L = 3 词 · E = 6 维</span>
+      <div class="choices" role="group" aria-label="对照不同头数的配置">
+        <span class="choices-label">头数 H</span>
+        <button type="button" class="choice" data-heads="1" aria-pressed="false">1</button>
+        <button type="button" class="choice" data-heads="2" aria-pressed="true">2</button>
+        <button type="button" class="choice" data-heads="3" aria-pressed="false">3</button>
+      </div>
+      <strong class="muted" id="config-summary">每头 D = 6 ÷ 2 = 3 维</strong>
+    </div>
+    <nav class="steps" aria-label="多头计算的五个步骤">
+      <button type="button" class="step" data-step="0" aria-pressed="true" aria-current="step"><strong>1 · 投影结果</strong><code>(B, L, E)</code></button>
+      <button type="button" class="step" data-step="1" aria-pressed="false"><strong>2 · 拆多头</strong><code>(B, H, L, D)</code></button>
+      <button type="button" class="step" data-step="2" aria-pressed="false"><strong>3 · 各头计算</strong><code>QKᵀ → A → AV</code></button>
+      <button type="button" class="step" data-step="3" aria-pressed="false"><strong>4 · 合并各头</strong><code>(B, L, H×D)</code></button>
+      <button type="button" class="step" data-step="4" aria-pressed="false"><strong>5 · 输出投影</strong><code>(B, L, E)</code></button>
+    </nav>
+    <noscript><p>此实验需要 JavaScript。请返回本章“用一组小数字走完全程”小节，查看相同例子的静态总览图、计算表和说明。</p></noscript>
+    <section id="stage" aria-labelledby="stage-title"></section>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="announcement"></div>
+    <footer>
+      <button type="button" class="nav-button" id="previous">上一步</button>
+      <p class="muted" id="step-counter">第 1 / 5 步</p>
+      <button type="button" class="nav-button" id="next">下一步</button>
+    </footer>
+    <p class="footnote">这是教学用的小矩阵，投影结果与 W_o 都为演示指定。表内最多显示两位小数，计算使用完整精度；图表省略 B = 1 的句子轴。切换头数用于对照配置，真实模型的头数由配置固定。</p>
+  </main>
+  <script>
+    'use strict';
+    // 与正文、figures/gen_w2d3_multihead.py 共用同一组教学数字。
+    const WORDS = ['我', '爱', '吃'];
+    const E = 6;
+    const QKV = {
+      Q: [[1, 0, 1, 0, 1, 0], [0, 1, 1, 1, 0, 1], [1, 1, 0, 0, 1, 1]],
+      K: [[1, 0, 0, 1, 1, 0], [0, 1, 0, 0, 1, 1], [1, 1, 1, 1, 0, 1]],
+      V: [[1, 2, 0, 4, 0, 2], [0, 1, 3, 0, 3, 1], [2, 0, 1, 1, 2, 4]]
+    };
+    // nn.Linear.weight 的布局是 [输出维, 输入维]；计算是 C @ W_O.T。
+    const W_O = [
+      [1, 0, 0, .5, 0, 0], [0, 1, 0, 0, .5, 0], [0, 0, 1, 0, 0, .5],
+      [.25, 0, 0, 1, 0, 0], [0, .25, 0, 0, 1, 0], [0, 0, .25, 0, 0, 1]
+    ];
+    const state = { step: 0, H: 2, kind: 'Q', head: 0, token: 2, feature: 0, key: 1, outputDim: 0 };
+    const stage = document.getElementById('stage');
+    const fmt = (n, digits = 2) => n === -Infinity ? '−∞' : Number(n.toFixed(digits)).toString();
+    const vector = (row, digits = 2) => `[${row.map(n => fmt(n, digits)).join(', ')}]`;
+    const transpose = m => m[0].map((_, j) => m.map(row => row[j]));
+    const matmul = (a, b) => a.map(row => b[0].map((_, j) => row.reduce((sum, n, k) => sum + n * b[k][j], 0)));
+    function softmax(row) {
+      const max = Math.max(...row);
+      const exp = row.map(n => Math.exp(n - max));
+      const sum = exp.reduce((a, b) => a + b, 0);
+      return exp.map(n => n / sum);
+    }
+    function compute() {
+      const D = E / state.H;
+      const heads = Array.from({ length: state.H }, (_, h) => {
+        const [q, k, v] = ['Q', 'K', 'V'].map(kind => QKV[kind].map(row => row.slice(h * D, (h + 1) * D)));
+        const scores = matmul(q, transpose(k)).map((row, i) => row.map((n, j) => j > i ? -Infinity : n / Math.sqrt(D)));
+        const weights = scores.map(softmax);
+        return { q, k, v, scores, weights, out: matmul(weights, v) };
+      });
+      const merged = WORDS.map((_, i) => heads.flatMap(head => head.out[i]));
+      return { D, heads, merged, output: matmul(merged, transpose(W_O)) };
+    }
+    function matrix(values, options = {}) {
+      const { name = '', rows = WORDS, cols = values[0].map((_, i) => `d${i}`), color, selected, action, id = 'matrix', track = true } = options;
+      return `<table class="matrix"><caption>${name}</caption>
+        <thead><tr><th scope="col">${options.corner || ''}</th>${cols.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>
+        <tbody>${values.map((row, r) => `<tr class="${track && r === state.token ? 'tracked' : ''}"><th scope="row">${rows[r]}</th>${row.map((n, c) => {
+          const tone = typeof color === 'function' ? color(r, c) : color || '';
+          const future = options.mask && c > r;
+          const content = action
+            ? `<button type="button" class="cell" id="${id}-${r}-${c}" data-action="${action}" data-r="${r}" data-c="${c}" ${options.head !== undefined ? `data-h="${options.head}"` : ''} aria-label="${options.cellLabel || '矩阵'}，${rows[r]}行，${cols[c]}列，${n === -Infinity ? '负无穷' : fmt(n, 4)}${future ? '，未来位置' : ''}">${fmt(n)}${future ? '<small>未来</small>' : ''}</button>`
+            : `${fmt(n)}${future ? '<small>未来</small>' : ''}`;
+          return `<td class="${tone} ${future ? 'masked' : ''} ${selected && selected(r, c) ? 'selected' : ''}" data-value="${n}">${content}</td>`;
+        }).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    function headLegend(D) {
+      return `<div class="legend">${Array.from({ length: state.H }, (_, h) => `<span class="h${h}">头 ${h}：d${h * D}–d${(h + 1) * D - 1}</span>`).join('')}</div>`;
+    }
+    function groupedRows(values, D, trace = false) {
+      return `<div class="grouped">${values.map((row, t) => `<div class="token-groups"><span class="token-label">${WORDS[t]}</span>${Array.from({ length: state.H }, (_, h) => `<div class="vector h${h}"><small>头 ${h}</small><code>[${row.slice(h * D, (h + 1) * D).map((n, d) => `<span class="${trace && t === state.token && h * D + d === state.feature ? 'trace' : ''}">${fmt(n)}</span>`).join(', ')}]</code></div>`).join('')}</div>`).join('')}</div>`;
+    }
+    function kindChoices() {
+      return `<div class="choices" role="group" aria-label="选择要追踪的投影矩阵"><span class="choices-label">追踪矩阵</span>${['Q', 'K', 'V'].map(kind => `<button type="button" class="choice" id="kind-${kind}" data-action="kind" data-kind="${kind}" aria-pressed="${state.kind === kind}">${kind}</button>`).join('')}</div>`;
+    }
+    function tokenChoices() {
+      return `<div class="choices" role="group" aria-label="选择要观察的 query 位置"><span class="choices-label">观察 query 行</span>${WORDS.map((word, t) => `<button type="button" class="choice" id="token-${t}" data-action="token" data-token="${t}" aria-pressed="${state.token === t}">${t} · ${word}</button>`).join('')}</div>`;
+    }
+    function projectionStep({ D }) {
+      return `<h2 id="stage-title">先投影：同一段输入，得到三张不同的表</h2>
+        <p>输入 <code>x</code> 经过 <code>q_proj / k_proj / v_proj</code>，各得到一张 <code>(1, 3, 6)</code> 的表。行是词的位置，列是投影后的特征；颜色标出下一步要分给哪个头。</p>
+        <div class="grid three projections">${['Q', 'K', 'V'].map(kind => `<article class="card">${matrix(QKV[kind], { name: `${kind} = ${kind.toLowerCase()}_proj(x)`, color: (_, c) => `h${Math.floor(c / D)}` })}</article>`).join('')}</div>
+        ${headLegend(D)}
+        <div class="callout"><p>每个头对应投影结果的一组特征。<strong>投影本身可以组合 x 的全部 6 维</strong>；随后才把得到的 Q、K、V 分组。</p></div>
+        <div class="code-line"><code>q, k, v = self.q_proj(x), self.k_proj(x), self.v_proj(x)</code></div>`;
+    }
+    function splitStep({ D }) {
+      const values = QKV[state.kind];
+      const h = Math.floor(state.feature / D);
+      const d = state.feature % D;
+      return `<h2 id="stage-title">拆头：每个词先分组，再把同一头的各个词放到一张表</h2>
+        <p><code>view</code> 拆出 H、D 两个轴；<code>transpose(1, 2)</code> 交换词轴和头轴。点击表内任意数字，可以追踪它在三种读法中的坐标。</p>
+        ${kindChoices()}
+        <div class="grid two" style="margin-top:16px">
+          <article class="card">${matrix(values, { name: `原表 ${state.kind} · (B, L, E) = (1, 3, 6)`, color: (_, c) => `h${Math.floor(c / D)}`, action: 'trace-origin', id: 'origin', cellLabel: `原表 ${state.kind}`, selected: (r, c) => r === state.token && c === state.feature })}</article>
+          <article class="card"><h3>view · (B, L, H, D) = (1, 3, ${state.H}, ${D})</h3>${groupedRows(values, D, true)}<p class="muted">外层仍按词，每个词内部多出“头”这一层分组。</p></article>
+        </div>
+        <div class="heads">${Array.from({ length: state.H }, (_, head) => `<article class="card">${matrix(values.map(row => row.slice(head * D, (head + 1) * D)), { name: `transpose 后 · ${state.kind} 的头 ${head} · (L, D) = (3, ${D})`, color: `h${head}`, action: 'trace-head', head, id: `split-${head}`, cellLabel: `${state.kind} 的头 ${head}`, selected: (r, c) => head === h && r === state.token && c === d })}</article>`).join('')}</div>
+        <div class="callout equation"><p>选中值 <strong>${values[state.token][state.feature]}</strong>：<code>${state.kind}[0, ${state.token}, ${state.feature}]</code> → <code>view 后 [0, ${state.token}, ${h}, ${d}]</code> → <code>transpose 后 [0, ${h}, ${state.token}, ${d}]</code></p><p><strong>每个头都有“我、爱、吃”全部三个位置。</strong>这两步没有做加法、乘法，数值保持不变。</p></div>
+        <div class="code-line"><code>t.view(1, 3, ${state.H}, ${D}).transpose(1, 2)  # (1, ${state.H}, 3, ${D})</code></div>`;
+    }
+    function attentionStep({ D, heads }) {
+      const h = state.head, i = state.token, j = state.key;
+      const head = heads[h];
+      const cols = WORDS.map((word, t) => `${t}·${word}`);
+      const scoreTerms = head.q[i].map((n, d) => `${fmt(n)}×${fmt(head.k[j][d])}`).join(' + ');
+      const rawScore = head.q[i].reduce((sum, n, d) => sum + n * head.k[j][d], 0) / Math.sqrt(D);
+      const weightTerms = head.weights[i].map((n, k) => `${fmt(n, 3)}×${fmt(head.v[k][0])}`).join(' + ');
+      return `<h2 id="stage-title">各头计算：头 ${h} 的 Q，只和头 ${h} 的 K、V 配对</h2>
+        <p>每个头各算一张 <code>L × L</code> 的位置关系表，再用自己的权重混合自己的 V。下方各头的条形图展示同一个 query 行；点击卡片切换要展开的头。</p>
+        <p class="muted">${D === WORDS.length ? '当前 L = D = 3，Q 和分数表碰巧都是 3×3，但轴的含义不同。试着切到 3 个头，让 D = 2，就能看到 3×2 的 Q 产生 3×3 的分数表。' : `当前 Q 是“${WORDS.length} 个词 × ${D} 维特征”，分数表是“${WORDS.length} 个 query × ${WORDS.length} 个 key”，输出又回到“${WORDS.length} 个词 × ${D} 维特征”。`}</p>
+        ${tokenChoices()}
+        <div class="heads">${heads.map((item, index) => `<button type="button" class="head-summary h${index}" id="head-${index}" data-action="head" data-head="${index}" aria-pressed="${h === index}"><strong>头 ${index} · 原特征 d${index * D}–d${(index + 1) * D - 1}</strong>${item.weights[i].map((weight, k) => `<span class="bar-row"><span>${WORDS[k]}</span><span class="bar-track"><span class="bar" style="display:block;width:${weight * 100}%"></span></span><span>${fmt(weight * 100, 1)}%</span></span>`).join('')}</button>`).join('')}</div>
+        <div class="code-line"><code>(1, ${state.H}, 3, ${D}) @ (1, ${state.H}, ${D}, 3) → scores (1, ${state.H}, 3, 3)<br>weights (1, ${state.H}, 3, 3) @ v (1, ${state.H}, 3, ${D}) → out (1, ${state.H}, 3, ${D})</code></div>
+        <div class="grid three">
+          <article class="card"><h3>打分 · Q_h K_hᵀ / √D</h3>
+            <div class="mini-pair"><div>${matrix(head.q, { name: `Q_${h} · 3×${D}`, color: `h${h}` })}</div><div>${matrix(transpose(head.k), { name: `K_${h}ᵀ · ${D}×3`, rows: head.k[0].map((_, d) => `d${d}`), cols, color: `h${h}`, track: false })}</div></div>
+            ${matrix(head.scores, { name: 'S · 3×3 · 已加因果掩码', cols, color: `h${h}`, action: 'score', id: 'score', cellLabel: '掩码后的分数', selected: (r, c) => r === i && c === j, mask: true, corner: 'Q\\K' })}
+            <div class="detail equation"><p>所选：query ${i}“${WORDS[i]}”，key ${j}“${WORDS[j]}”</p><p>点积再缩放：(${scoreTerms}) ÷ √${D} ≈ ${fmt(rawScore, 3)}</p><p>${j > i ? '<strong>key 在未来，分数覆盖为 −∞。</strong>' : 'key 在因果范围内，保留该分数。'}</p></div>
+          </article>
+          <article class="card"><h3>逐行 softmax · 每行权重和为 1</h3>
+            ${matrix(head.weights, { name: `A_${h} · 3×3 · 行是 query，列是 key`, cols, color: `h${h}`, action: 'score', id: 'weight', cellLabel: '注意力权重', selected: (r, c) => r === i && c === j, mask: true, corner: 'Q\\K' })}
+            <div class="detail equation"><p>当前第 ${i} 行：</p><p><code>softmax(${vector(head.scores[i], 3)})</code></p><p><code>≈ ${vector(head.weights[i], 3)}</code></p><p>所选权重 A[${i}, ${j}] ≈ <strong>${fmt(head.weights[i][j], 3)}</strong>。${j > i ? 'exp(−∞) = 0，所以未来位置的权重为 0。' : '归一化只在当前 query 的这一行内进行。'}</p></div>
+          </article>
+          <article class="card"><h3>混合内容 · A_h V_h</h3>
+            ${matrix(head.v, { name: `V_${h} · 3×${D}`, color: `h${h}` })}
+            ${matrix(head.out, { name: `O_${h} · 3×${D}`, color: `h${h}` })}
+            <div class="detail equation"><p>“${WORDS[i]}”的第 0 维：</p><p>${weightTerms} ≈ <strong>${fmt(head.out[i][0], 3)}</strong></p><p>这一行的整份输出：</p><p><code>O_${h}[${i}, :] ≈ ${vector(head.out[i], 3)}</code></p></div>
+          </article>
+        </div>
+        <div class="callout"><p>点击分数表或权重表的任意格子，看“哪一行 Q × 哪一列 K”。前面的 B、H 是批量轴；<strong>矩阵乘法只作用在最后两维</strong>，各头的结果在这里分别保留。</p></div>`;
+    }
+    function mergeStep({ D, heads, merged }) {
+      return `<h2 id="stage-title">合头：把同一个词的各份输出，沿特征维接起来</h2>
+        <p>注意力已经算出了新数值。先把 <code>(B, H, L, D)</code> 转回 <code>(B, L, H, D)</code>，再把最后的 H、D 合成 E。</p>
+        ${tokenChoices()}
+        <div class="heads">${heads.map((head, h) => `<article class="card">${matrix(head.out, { name: `头 ${h} 的 O_${h} · 3×${D}`, color: `h${h}` })}</article>`).join('')}</div>
+        <div class="grid two" style="margin-top:16px"><article class="card"><h3>transpose(1, 2) · (1, 3, ${state.H}, ${D})</h3>${groupedRows(merged, D)}<p class="muted">每一行先找到一个词，再依次取${heads.map((_, h) => `头 ${h}`).join('、')}。</p></article>
+          <article class="card">${matrix(merged, { name: 'reshape 后的 C · (1, 3, 6)', color: (_, c) => `h${Math.floor(c / D)}` })}${headLegend(D)}</article></div>
+        <div class="callout equation"><p>“${WORDS[state.token]}”：${heads.map((head, h) => `<code>O_${h} ≈ ${vector(head.out[state.token])}</code>`).join('，')}</p><p>接起来得到 <code>C[${state.token}, :] ≈ ${vector(merged[state.token])}</code>。</p><p><strong>3 个词仍是 3 行；每行的维数从各头的 ${D} 维拼成 ${state.H} × ${D} = 6 维。</strong></p></div>
+        <div class="code-line"><code>out.transpose(1, 2).reshape(1, 3, 6)</code></div>
+        <p class="muted">如果直接按头展开，会把不同词的结果接到一起。先换回按词读取，才能保持每个位置的归属；reshape 在需要时复制整理数据。</p>`;
+    }
+    function outputStep({ D, merged, output }) {
+      const i = state.token, d = state.outputDim;
+      const nonzero = W_O[d].map((w, feature) => ({ w, feature })).filter(item => item.w !== 0);
+      return `<h2 id="stage-title">输出投影：拼好的六维向量，再做一次可学习的混合</h2>
+        <p><code>C</code> 已把各头结果接好；<code>o_proj</code> 用一块 <code>6×6</code> 的矩阵重新组合特征。点击输出 Y 的任意格子，看它从哪些头取了数。</p>
+        <div class="grid three"><article class="card">${matrix(merged, { name: 'C · 拼接结果 · 3×6', color: (_, c) => `h${Math.floor(c / D)}` })}${headLegend(D)}</article>
+          <article class="card">${matrix(transpose(W_O), { name: 'W_oᵀ · 6×6 · 演示参数', rows: W_O.map((_, f) => `d${f}`), cols: W_O.map((_, f) => `y${f}`), color: r => `h${Math.floor(r / D)}`, track: false })}<p class="muted">行对应 C 的输入特征，列对应 Y 的输出特征。PyTorch 的 Linear 计算 <code>C @ weight.T</code>。</p></article>
+          <article class="card">${matrix(output, { name: 'Y = C W_oᵀ · 3×6', cols: W_O.map((_, f) => `y${f}`), color: 'mix', action: 'output', id: 'output', cellLabel: '输出 Y', selected: (r, c) => r === i && c === d })}</article></div>
+        <div class="callout equation"><p>“${WORDS[i]}”的输出 y${d}：</p><p>${nonzero.map(({ w, feature }) => `<code class="h${Math.floor(feature / D)}">C[${i}, ${feature}] × ${w} ≈ ${fmt(merged[i][feature], 3)} × ${w}</code>`).join(' + ')} ≈ <strong>${fmt(output[i][d], 3)}</strong></p><p>这个演示输出取用了${[...new Set(nonzero.map(({ feature }) => Math.floor(feature / D)))].map(h => `头 ${h}`).join('、')}的特征。真实的 W_o 由训练学习，每个输出维都可以组合全部输入特征。</p></div>
+        <div class="code-line"><code>return self.o_proj(self._merge_heads(out))  # (B, L, E) = (1, 3, 6)</code></div>
+        <p class="muted">这就是多头注意力模块的输出，随后交给残差连接。它仍是已有位置的隐藏向量，后面还要经过整层、整台模型与 lm_head。</p>`;
+    }
+    const renderers = [projectionStep, splitStep, attentionStep, mergeStep, outputStep];
+    function render(message = '') {
+      const focusId = stage.contains(document.activeElement) ? document.activeElement.id : '';
+      stage.innerHTML = renderers[state.step](compute());
+      document.getElementById('config-summary').textContent = `每头 D = 6 ÷ ${state.H} = ${E / state.H} 维`;
+      document.querySelectorAll('[data-step]').forEach(button => {
+        const current = Number(button.dataset.step) === state.step;
+        button.setAttribute('aria-pressed', String(current));
+        if (current) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+      });
+      document.querySelectorAll('[data-heads]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.heads) === state.H)));
+      document.getElementById('previous').disabled = state.step === 0;
+      document.getElementById('next').disabled = state.step === 4;
+      document.getElementById('step-counter').textContent = `第 ${state.step + 1} / 5 步`;
+      if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+      const currentHead = state.step === 2 ? compute().heads[state.head] : null;
+      document.getElementById('announcement').textContent = message + (currentHead
+        ? ` 头 ${state.head}，query ${state.token} 的权重约为 ${vector(currentHead.weights[state.token], 3)}，输出约为 ${vector(currentHead.out[state.token], 3)}。`
+        : '');
+    }
+    function showStep(index) {
+      state.step = Math.max(0, Math.min(4, index));
+      render(`第 ${state.step + 1} 步。${['查看投影结果', '追踪特征怎样拆到各头', '各头独立计算注意力', '按词合并各头结果', '输出投影混合各头特征'][state.step]}。`);
+    }
+    document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => showStep(Number(button.dataset.step))));
+    document.querySelectorAll('[data-heads]').forEach(button => button.addEventListener('click', () => {
+      state.H = Number(button.dataset.heads);
+      state.head = Math.min(state.head, state.H - 1);
+      render(`头数改为 ${state.H}，每头 ${E / state.H} 维。投影结果保持相同，按新的配置重新计算注意力。`);
+    }));
+    document.getElementById('previous').addEventListener('click', () => showStep(state.step - 1));
+    document.getElementById('next').addEventListener('click', () => showStep(state.step + 1));
+    stage.addEventListener('click', event => {
+      const button = event.target.closest('button[data-action]');
+      if (!button) return;
+      const action = button.dataset.action;
+      let message = '';
+      if (action === 'kind') { state.kind = button.dataset.kind; message = `正在追踪矩阵 ${state.kind}。`; }
+      if (action === 'head') { state.head = Number(button.dataset.head); message = `展开头 ${state.head} 的独立计算。`; }
+      if (action === 'token') { state.token = Number(button.dataset.token); message = `观察位置 ${state.token}，${WORDS[state.token]}。`; }
+      if (action === 'trace-origin' || action === 'trace-head') {
+        state.token = Number(button.dataset.r);
+        state.feature = action === 'trace-origin' ? Number(button.dataset.c) : Number(button.dataset.h) * (E / state.H) + Number(button.dataset.c);
+        message = `值 ${QKV[state.kind][state.token][state.feature]} 归属位置 ${state.token}，头 ${Math.floor(state.feature / (E / state.H))}。坐标追踪已更新。`;
+      }
+      if (action === 'score') {
+        state.token = Number(button.dataset.r); state.key = Number(button.dataset.c);
+        message = `query ${state.token}，key ${state.key}。${state.key > state.token ? '未来位置，掩码后的分数为负无穷，权重为零。' : '点积、softmax 和加权 V 的展开已更新。'}`;
+      }
+      if (action === 'output') { state.token = Number(button.dataset.r); state.outputDim = Number(button.dataset.c); message = `展开位置 ${state.token} 的输出 y${state.outputDim}，结果约为 ${fmt(compute().output[state.token][state.outputDim], 3)}。`; }
+      render(message);
+    });
+    render();
+  </script>
+</body>
+</html>
