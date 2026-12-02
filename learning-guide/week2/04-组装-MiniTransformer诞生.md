@@ -10,14 +10,16 @@
 
 ## 4.1 整机地图：先知道自己在造什么
 
-零件都齐了，这一章把它们装成一台整机。先看全貌：
+上一章造好了一层 `DecoderBlock`：接收每个词当前的向量，返回形状相同、数值更新后的向量。
+这一章把多层这样的加工站接起来，在前面接上嵌入、后面接上输出头，组成完整的
+`MiniTransformer`。先看全貌：
 
 ![MiniTransformer 结构图：嵌入 → N 层 DecoderBlock → LayerNorm → lm_head → logits](../../figures/out/w2_transformer_map.png)
 
 整机分四段：
 
 1. **嵌入**：token id + 位置 → 每个词一个 64 维向量；
-2. **N 层 DecoderBlock**：上一章拼好的那层，原样堆 N 次；
+2. **N 层 DecoderBlock**：逐层更新词向量，每层有各自的参数；
 3. **最后的 LayerNorm**（`ln_f`）：出厂前最后一次校准；
 4. **lm_head**：把每个位置的向量变成"词表里每个词的分数"——这就是 logits。
 
@@ -113,7 +115,8 @@ def forward(self, input_ids, past_kv=None, use_cache=False):
 1. `positions = torch.arange(offset, offset + L)`：生成 `[0, 1, ..., L-1]`——
    每个词的位置编号（`offset` 本周恒为 0，它服务的是 Week 3 的缓存场景）；
 2. `x = self._embed(...)`：`(B, L)` 的 id → `(B, L, E)` 的向量；
-3. 逐层过 `DecoderBlock`：形状始终是 `(B, L, E)`；
+3. `x = block(x, past_kv=past_kv)`：调用当前层的 `forward`，再把输出作为下一层的输入，
+   形状始终是 `(B, L, E)`；
 4. `logits = self._head(x)`：`ln_f` + `lm_head`，得到 `(B, L, V)`。
 
 `use_cache` / `past_kv` 相关的三行是 Week 3 的接口，本周照抄即可——
