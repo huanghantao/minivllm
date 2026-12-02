@@ -134,6 +134,7 @@ minivllm/
   打印成 PDF 或只看仓库 Markdown 时，静态 PNG 与文字必须已经足够完成学习目标。
 - 交互文件放在对应章节的 `learning-guide/weekN/interactive/` 下，使用自包含 HTML/CSS/JS，
   不依赖外部服务；正文用同源 `<iframe sandbox="allow-scripts">` 嵌入，并同时给出单独打开链接。
+  Week 2 第 3 章的 `multihead-lab.html` 体量较大，按用户要求仅提供独立页面链接，不在正文中嵌入。
 - 每个交互只解决一个认知冲突，采用 3-5 个顺序步骤；按钮必须可键盘操作，动态结论使用
   `aria-live`，移动端 320px 宽不能溢出。
 - 图、正文与交互必须使用同一组例子和同一套术语。交互是“让读者亲手验证正文结论”，
