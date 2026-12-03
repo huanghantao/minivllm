@@ -23,7 +23,7 @@ Week 2 你手写了 MiniTransformer，知道了每个词在每一层都要算出
 | [第 2 章：KV cache——把中间结果存下来](./02-KVcache-把中间结果存下来.md) | K/V 是每个词的"档案"，实现 `NaiveKVCache.append_and_get` |
 | [第 3 章：prefill 与 decode——一次吃饱与一口一口吃](./03-prefill与decode-一次吃饱与一口一口吃.md) | 实现 `generate_with_cache`，给 `forward` 接上 `use_cache` 路径 |
 | [第 4 章：实测加速与内存账](./04-实测加速与内存账.md) | 实测快 3.0 倍；手算 Qwen3-0.6B 每 token 112 KB |
-| [第 5 章：AI 联系——KV cache 是推理的头号内存](./05-AI联系-KVcache是推理的头号内存.md) | 为什么"能同时服务多少人"由 KV cache 决定 |
+| [第 5 章：KV cache 是推理的头号内存](./05-KVcache是推理的头号内存.md) | 为什么"能同时服务多少人"由 KV cache 决定 |
 
 ## 学完你会得到什么
 

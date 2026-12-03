@@ -275,7 +275,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 01-环境搭建-装好工具先见证奇迹.md | python 版本检查（环境统一 3.12）、`.venv` + `pip install -r requirements.txt`；跑 `IMPL=reference pytest tests` 看全绿（见证终点）；跑 `pytest tests` 看红；pip 安装真实 vLLM（锁定 v0.27.1，macOS 用 GitHub release wheel + vllm-metal，注意 `VLLM_METAL_USE_PAGED_ATTENTION=0`、`VLLM_HOST_IP=127.0.0.1`、必须脚本文件运行）生成第一段话；源码约定框（源码在 venv 的 site-packages 里，定位命令）；图 w1_benchmark.png |
 | 02-PyTorch热身-张量就是数表.md | tensor 创建/索引/矩阵乘/device（mps）；逐个实现 tensor_ops.py；跑 `pytest tests/test_w1.py -k "not generate"` |
 | 03-自回归-一个词一个词蹦出来.md | 下一个词预测；手写 generate_naive（先对 StubHFModel 跑通，再换真实 HF Qwen3）；图 w1_autoregressive.png；跑 `pytest tests/test_w1.py` |
-| 04-AI联系-推理引擎是干什么的.md | 训练 vs 推理；吞吐/延迟；vLLM 在生态里的位置；预告 Week 2 |
+| 04-推理引擎是干什么的.md | 训练 vs 推理；吞吐/延迟；vLLM 在生态里的位置；预告 Week 2 |
 
 ### Week 2：手写 mini Transformer——引擎的心脏（⭐⭐）
 
@@ -285,7 +285,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 02-因果掩码-不许偷看未来.md | 先把 `model(prefix)` 的生成调用与 `model(full_sentence)` 的训练调用并排，讲清 shift labels 和“同一位置 logits”的差异，再解释无掩码如何经 V 与 lm_head 抄答案；之后实现 make_causal_mask、手算 2x2、讲 q_len≠kv_len；包含静态图与 causal-mask-lab.html 交互；跑 `pytest tests/test_w2.py -k "mask or sdpa"` |
 | 03-多头与残差-把零件拼成一层.md | 多头=多双眼睛；_split_heads/_merge_heads（已给出，讲透形状）；同一组小矩阵贯穿拆头、各头 QK 转置与加权 V、合头和 o_proj，配套 multihead-lab.html 独立交互页面；LayerNorm/残差一句话直觉；MLP |
 | 04-组装-MiniTransformer诞生.md | embedding（词→坐标）；堆叠 N 层；lm_head；跑 `pytest tests/test_w2.py`；图 w2_transformer_map.png + w2_attention_heatmap.png（我们自己模型的真实权重） |
-| 05-AI联系-这就是vLLM里的model.md | 对照 `vllm/model_executor/models/`；预告 Week 3 的重复计算问题 |
+| 05-这就是vLLM里的model.md | 对照 `vllm/model_executor/models/`；预告 Week 3 的重复计算问题 |
 
 ### Week 3：KV cache——别重复算已经算过的（⭐⭐）
 
@@ -295,7 +295,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 02-KVcache-把中间结果存下来.md | K/V 是"每个词的档案"；NaiveKVCache.append_and_get；concat 的代价一句话带过 |
 | 03-prefill与decode-一次吃饱与一口一口吃.md | generate_with_cache；两个阶段命名；forward(use_cache=True)；跑 `pytest tests/test_w3.py` |
 | 04-实测加速与内存账.md | 图 w3_speedup.png（3.0 倍）；kv_cache_memory_bytes 手算 Qwen3-0.6B 每 token 112KB；图 w3_memory_bill.png |
-| 05-AI联系-KVcache是推理的头号内存.md | 内存=并发请求数的瓶颈；GQA 预告（W6）；PagedAttention 预告（W4） |
+| 05-KVcache是推理的头号内存.md | 内存=并发请求数的瓶颈；GQA 预告（W6）；PagedAttention 预告（W4） |
 
 ### Week 4：分页——向操作系统借智慧（⭐⭐⭐ 灵魂周之一）
 
@@ -306,7 +306,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 03-PagedKVCache-写进去读回来.md | write/gather；gather_padded（已给出，讲读）；跑 `pytest tests/test_w4.py -k paged` |
 | 04-模型的分页接口-prefill与decode_batch.md | MiniTransformer 长出引擎接口；slot_mapping 谁负责（调度层）；补 0 对齐+掩码的批量 decode |
 | 05-铁证-分页和不分页一字不差.md | test_paged_equals_naive 对拍实验逐行讲；跑 `pytest tests/test_w4.py` |
-| 06-AI联系-PagedAttention到底省了什么.md | 内存利用率→更多并发；真实 vLLM 的 kernel 一句话（我们 gather 成连续再算，真实直接读块） |
+| 06-PagedAttention到底省了什么.md | 内存利用率→更多并发；真实 vLLM 的 kernel 一句话（我们 gather 成连续再算，真实直接读块） |
 
 ### Week 5：调度器——continuous batching（⭐⭐⭐ 灵魂周之二）
 
@@ -317,7 +317,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 03-Scheduler-每步点名.md | schedule/update_after_step；保守准入与 `_reserved_blocks` 记账；跑 `pytest tests/test_w5.py -k scheduler` |
 | 04-组装流水线-continuous_batch_generate.md | 全链路串一遍（读者实现这个函数）；跑 `pytest tests/test_w5.py` |
 | 05-实测-批处理把吞吐抬高3倍.md | 图 w5_throughput.png（19.6→62.3）；为什么 b8 提升明显 |
-| 06-AI联系-真实vLLM调度器还多了什么.md | token budget、抢占、chunked prefill（各一段，指向 material/vllm-源码对照.md） |
+| 06-真实vLLM调度器还多了什么.md | token budget、抢占、chunked prefill（各一段，指向 material/vllm-源码对照.md） |
 
 ### Week 6：采样与真实权重——让引擎说人话（⭐⭐）
 
@@ -329,7 +329,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 04-Qwen3的四处升级-RMSNorm与SwiGLU.md | 从 MiniTransformer 出发的四处升级（先讲这两处）；实现 RMSNorm/Qwen3MLP |
 | 05-RoPE与GQA-位置编码与省内存.md | rotate_half/apply_rotary_pos_emb；GQA 的 repeat_interleave；QK-Norm 一句话 |
 | 06-加载真实权重-和HuggingFace对拍.md | from_pretrained（已给出，讲流程）；实现 attention/层/模型三条路径；对拍测试逐行讲；跑 `pytest tests/test_w6_qwen3.py -m slow` |
-| 07-AI联系-模型文件里都装了什么.md | safetensors/config.json/tokenizer 三件套；tie_word_embeddings |
+| 07-模型文件里都装了什么.md | safetensors/config.json/tokenizer 三件套；tie_word_embeddings |
 
 ### Week 7：引擎化——从脚本到服务（⭐⭐）
 
@@ -340,7 +340,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 03-generate与stream-两种用法.md | generate 循环；stream 的增量 decode（`text[len(sent):]`）；实现二者 |
 | 04-LLM门面-一行起引擎.md | LLM 类（已给出 __init__，讲每一行）；实现 generate/stream 包装 |
 | 05-实战-多人同时聊天.md | 用 LLM 批量+流式生成真实 Qwen3；跑 `pytest tests/test_w7.py`（含 slow） |
-| 06-AI联系-离vllmLLM还差什么.md | API server、AsyncLLM、多进程；一句话指向 vllm/entrypoints/ |
+| 06-离vllmLLM还差什么.md | API server、AsyncLLM、多进程；一句话指向 vllm/entrypoints/ |
 
 ### Week 8：对标真实 vLLM——读懂源码（⭐⭐⭐ 结业周）
 

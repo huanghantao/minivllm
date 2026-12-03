@@ -35,7 +35,7 @@ outs = llm.generate(["你好"], SamplingParams(max_new_tokens=32))
 | [第 3 章：generate 与 stream——两种用法](./03-generate与stream-两种用法.md) | 同步批生成；流式的增量文本算法（decode 全文再减前缀） |
 | [第 4 章：LLM 门面——一行起引擎](./04-LLM门面-一行起引擎.md) | 逐行读 `LLM.__init__`；实现 `_best_device` 和两个包装方法 |
 | [第 5 章：实战——多人同时聊天](./05-实战-多人同时聊天.md) | 用真实 Qwen3 批量 + 流式生成；跑绿 `tests/test_w7.py`（含 slow） |
-| [第 6 章：AI 联系——离 vllm.LLM 还差什么](./06-AI联系-离vllmLLM还差什么.md) | API server、AsyncLLM、多进程——从"引擎"到"服务"的最后一段路 |
+| [第 6 章：离 vllm.LLM 还差什么](./06-离vllmLLM还差什么.md) | API server、AsyncLLM、多进程——从"引擎"到"服务"的最后一段路 |
 
 ## 学完你会得到什么
 

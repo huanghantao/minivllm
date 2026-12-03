@@ -9,7 +9,7 @@
 - [第 1 章：环境搭建——装好工具，先见证奇迹](learning-guide/week1/01-环境搭建-装好工具先见证奇迹.md)
 - [第 2 章：PyTorch 热身——张量就是数表](learning-guide/week1/02-PyTorch热身-张量就是数表.md)
 - [第 3 章：自回归——一个词一个词蹦出来](learning-guide/week1/03-自回归-一个词一个词蹦出来.md)
-- [第 4 章：AI 联系——推理引擎是干什么的](learning-guide/week1/04-AI联系-推理引擎是干什么的.md)
+- [第 4 章：推理引擎是干什么的](learning-guide/week1/04-推理引擎是干什么的.md)
 
 # Week 2：手写 mini Transformer——引擎的心脏
 
@@ -18,7 +18,7 @@
 - [第 2 章：因果掩码——不许偷看未来](learning-guide/week2/02-因果掩码-不许偷看未来.md)
 - [第 3 章：多头与残差——把零件拼成一层](learning-guide/week2/03-多头与残差-把零件拼成一层.md)
 - [第 4 章：组装——MiniTransformer 诞生](learning-guide/week2/04-组装-MiniTransformer诞生.md)
-- [第 5 章：AI 联系——这就是 vLLM 里的 model](learning-guide/week2/05-AI联系-这就是vLLM里的model.md)
+- [第 5 章：这就是 vLLM 里的 model](learning-guide/week2/05-这就是vLLM里的model.md)
 
 # Week 3：KV cache——别重复算已经算过的
 
@@ -27,7 +27,7 @@
 - [第 2 章：KV cache——把中间结果存下来](learning-guide/week3/02-KVcache-把中间结果存下来.md)
 - [第 3 章：prefill 与 decode——一次吃饱与一口一口吃](learning-guide/week3/03-prefill与decode-一次吃饱与一口一口吃.md)
 - [第 4 章：实测加速与内存账](learning-guide/week3/04-实测加速与内存账.md)
-- [第 5 章：AI 联系——KV cache 是推理的头号内存](learning-guide/week3/05-AI联系-KVcache是推理的头号内存.md)
+- [第 5 章：KV cache 是推理的头号内存](learning-guide/week3/05-KVcache是推理的头号内存.md)
 
 # Week 4：分页——向操作系统借智慧
 
@@ -37,7 +37,7 @@
 - [第 3 章：PagedKVCache——写进去，读回来](learning-guide/week4/03-PagedKVCache-写进去读回来.md)
 - [第 4 章：模型的分页接口——prefill 与 decode_batch](learning-guide/week4/04-模型的分页接口-prefill与decode_batch.md)
 - [第 5 章：铁证——分页和不分页一字不差](learning-guide/week4/05-铁证-分页和不分页一字不差.md)
-- [第 6 章：AI 联系——PagedAttention 到底省了什么](learning-guide/week4/06-AI联系-PagedAttention到底省了什么.md)
+- [第 6 章：PagedAttention 到底省了什么](learning-guide/week4/06-PagedAttention到底省了什么.md)
 
 # Week 5：调度器——continuous batching
 
@@ -47,7 +47,7 @@
 - [第 3 章：Scheduler——每步点名](learning-guide/week5/03-Scheduler-每步点名.md)
 - [第 4 章：组装流水线——continuous_batch_generate](learning-guide/week5/04-组装流水线-continuous_batch_generate.md)
 - [第 5 章：实测——批处理把吞吐抬高 3 倍](learning-guide/week5/05-实测-批处理把吞吐抬高3倍.md)
-- [第 6 章：AI 联系——真实 vLLM 调度器还多了什么](learning-guide/week5/06-AI联系-真实vLLM调度器还多了什么.md)
+- [第 6 章：真实 vLLM 调度器还多了什么](learning-guide/week5/06-真实vLLM调度器还多了什么.md)
 
 # Week 6：采样与真实权重——让引擎说人话
 
@@ -58,7 +58,7 @@
 - [第 4 章：Qwen3 的四处升级——RMSNorm 与 SwiGLU](learning-guide/week6/04-Qwen3的四处升级-RMSNorm与SwiGLU.md)
 - [第 5 章：RoPE 与 GQA——位置编码与省内存](learning-guide/week6/05-RoPE与GQA-位置编码与省内存.md)
 - [第 6 章：加载真实权重——和 HuggingFace 对拍](learning-guide/week6/06-加载真实权重-和HuggingFace对拍.md)
-- [第 7 章：AI 联系——模型文件里都装了什么](learning-guide/week6/07-AI联系-模型文件里都装了什么.md)
+- [第 7 章：模型文件里都装了什么](learning-guide/week6/07-模型文件里都装了什么.md)
 
 # Week 7：引擎化——从脚本到服务
 
@@ -68,7 +68,7 @@
 - [第 3 章：generate 与 stream——两种用法](learning-guide/week7/03-generate与stream-两种用法.md)
 - [第 4 章：LLM 门面——一行起引擎](learning-guide/week7/04-LLM门面-一行起引擎.md)
 - [第 5 章：实战——多人同时聊天](learning-guide/week7/05-实战-多人同时聊天.md)
-- [第 6 章：AI 联系——离 vllm.LLM 还差什么](learning-guide/week7/06-AI联系-离vllmLLM还差什么.md)
+- [第 6 章：离 vllm.LLM 还差什么](learning-guide/week7/06-离vllmLLM还差什么.md)
 
 # Week 8：对标真实 vLLM——读懂源码
 

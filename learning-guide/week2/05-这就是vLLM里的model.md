@@ -1,4 +1,4 @@
-# 第 5 章：AI 联系——这就是 vLLM 里的 model
+# 第 5 章：这就是 vLLM 里的 model
 
 > 本章你将：
 > 1. 把 MiniTransformer 和真实 vLLM 的 `qwen3.py` 逐件对照——你写的每个类都有"真身"；

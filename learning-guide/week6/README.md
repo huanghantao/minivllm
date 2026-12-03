@@ -31,7 +31,7 @@ Week 2 手捏的教学版 MiniTransformer：随机初始化的权重，说出来
 | [第 4 章：Qwen3 的四处升级——RMSNorm 与 SwiGLU](./04-Qwen3的四处升级-RMSNorm与SwiGLU.md) | 归一化和 MLP 的两处升级，实现 `RMSNorm.forward` / `Qwen3MLP.forward` |
 | [第 5 章：RoPE 与 GQA——位置编码与省内存](./05-RoPE与GQA-位置编码与省内存.md) | 旋转位置编码的最朴素讲法；KV 头减半的 GQA |
 | [第 6 章：加载真实权重——和 HuggingFace 对拍](./06-加载真实权重-和HuggingFace对拍.md) | `from_pretrained` 逐行讲；三条对拍测试钉死"一字不差" |
-| [第 7 章：AI 联系——模型文件里都装了什么](./07-AI联系-模型文件里都装了什么.md) | safetensors / config.json / tokenizer 三件套巡礼 |
+| [第 7 章：模型文件里都装了什么](./07-模型文件里都装了什么.md) | safetensors / config.json / tokenizer 三件套巡礼 |
 
 ## 学完你会得到什么
 

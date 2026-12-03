@@ -1,4 +1,4 @@
-# 第 6 章：AI 联系——真实 vLLM 调度器还多了什么
+# 第 6 章：真实 vLLM 调度器还多了什么
 
 > 本章你将：
 > 1. 把我们的 `Scheduler` 和真实 vLLM 的 `vllm/v1/core/sched/scheduler.py`

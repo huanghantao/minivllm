@@ -328,4 +328,4 @@ print(count_params(model))  # 124160
 
 ---
 
-👉 下一章：[第 5 章：AI 联系——这就是 vLLM 里的 model](./05-AI联系-这就是vLLM里的model.md)
+👉 下一章：[第 5 章：这就是 vLLM 里的 model](./05-这就是vLLM里的model.md)

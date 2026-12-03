@@ -25,7 +25,7 @@ logits；这两种用法都会经过模型内部的自注意力，并遵守“�
 | [第 2 章：因果掩码——不许偷看未来](./02-因果掩码-不许偷看未来.md) | 建立每个位置的前缀规则，贯通训练与生成，再实现 Boolean mask、零权重和 offset |
 | [第 3 章：多头与残差——把零件拼成一层](./03-多头与残差-把零件拼成一层.md) | 用同一组小矩阵与独立交互页面看懂拆头、各头计算和合头；LayerNorm/残差/MLP |
 | [第 4 章：组装——MiniTransformer 诞生](./04-组装-MiniTransformer诞生.md) | 嵌入、堆叠 N 层、lm_head；整机跑通，8 个测试全绿 |
-| [第 5 章：AI 联系——这就是 vLLM 里的 model](./05-AI联系-这就是vLLM里的model.md) | 对照真实 vLLM 的 `qwen3.py`；预告 Week 3 的重复计算问题 |
+| [第 5 章：这就是 vLLM 里的 model](./05-这就是vLLM里的model.md) | 对照真实 vLLM 的 `qwen3.py`；预告 Week 3 的重复计算问题 |
 
 建议按顺序读：第 1、2 章搞定 `model/attention.py` 的两个函数，第 3、4 章搞定
 `model/transformer.py` 的四个方法，第 5 章抬头看看真实世界。

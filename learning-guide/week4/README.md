@@ -15,7 +15,7 @@ Week 3 我们用 KV cache 消灭了"重复计算"，生成速度快了 3 倍。�
 | [第 3 章：PagedKVCache——写进去，读回来](./03-PagedKVCache-写进去读回来.md) | 所有请求共享的分页仓库：`write` 按槽位写、`gather` 按槽位读 |
 | [第 4 章：模型的分页接口——prefill 与 decode_batch](./04-模型的分页接口-prefill与decode_batch.md) | MiniTransformer 长出引擎接口，一批长短不一的请求一起走 |
 | [第 5 章：铁证——分页和不分页一字不差](./05-铁证-分页和不分页一字不差.md) | 对拍实验：换存储方式，生成的词一个都不许变 |
-| [第 6 章：AI 联系——PagedAttention 到底省了什么](./06-AI联系-PagedAttention到底省了什么.md) | 内存利用率如何变成吞吐量；我们和真实 vLLM kernel 的差别 |
+| [第 6 章：PagedAttention 到底省了什么](./06-PagedAttention到底省了什么.md) | 内存利用率如何变成吞吐量；我们和真实 vLLM kernel 的差别 |
 
 ## 学完你会得到什么
 

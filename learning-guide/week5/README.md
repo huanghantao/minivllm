@@ -29,7 +29,7 @@ Week 7 只是把它从函数包装成类。
 | [第 3 章：Scheduler——每步点名](./03-Scheduler-每步点名.md) | 实现 `schedule` / `update_after_step`；保守准入与 `_reserved_blocks` 记账 |
 | [第 4 章：组装流水线——continuous_batch_generate](./04-组装流水线-continuous_batch_generate.md) | 把前四周的零件拧成一条完整的生成流水线 |
 | [第 5 章：实测——批处理把吞吐抬高 3 倍](./05-实测-批处理把吞吐抬高3倍.md) | 19.6 → 62.3 tok/s，为什么 b8 提升明显 |
-| [第 6 章：AI 联系——真实 vLLM 调度器还多了什么](./06-AI联系-真实vLLM调度器还多了什么.md) | token 预算、抢占、chunked prefill，各一段 |
+| [第 6 章：真实 vLLM 调度器还多了什么](./06-真实vLLM调度器还多了什么.md) | token 预算、抢占、chunked prefill，各一段 |
 
 ## 学完你会得到什么
 
