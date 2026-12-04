@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KV cache：从第一次前向到下一次复用</title>
+  <style>
+    :root { color-scheme: light dark; --font-size-base: 14px; --background: #fff; --foreground: #242930; --muted: #f2f4f7; --muted-foreground: #616b79; --primary: #242930; --primary-foreground: #fff; --border: #d9dee6; --viz-series-1: #1677b8; --viz-series-2: #9461b5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: var(--font-size-base); }
+    @media (prefers-color-scheme: dark) { :root { --background: #191c22; --foreground: #e9edf3; --muted: #272c35; --muted-foreground: #abb4c1; --primary: #e9edf3; --primary-foreground: #191c22; --border: #424a57; --viz-series-1: #76b9e6; --viz-series-2: #c5a2e4; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; color: var(--foreground); background: var(--background); }
+    h3, p { margin: 0; }
+    h3 { font-size: 1.1rem; font-weight: 500; }
+    .text-small { font-size: .857rem; }
+    .text-muted { color: var(--muted-foreground); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .viz-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .btn { min-height: 36px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--foreground); font: inherit; cursor: pointer; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .btn:disabled { opacity: .4; cursor: default; }
+    .btn:focus-visible { outline: 2px solid var(--viz-series-1); outline-offset: 3px; }
+    @media (pointer: coarse) { .btn { min-height: 44px; } }
+  </style>
+</head>
+<body>
+<!-- BEGIN KV CACHE VISUAL -->
+<div id="kv-cache-walkthrough">
+  <style>
+    #kv-cache-walkthrough { color: var(--foreground); }
+    #kv-cache-walkthrough .kv-heading { display: flex; align-items: baseline; gap: calc(var(--font-size-base) * .5); flex-wrap: wrap; margin-bottom: calc(var(--font-size-base) * .75); }
+    #kv-cache-walkthrough .viz-controls { margin-bottom: calc(var(--font-size-base) * .5); }
+    #kv-cache-walkthrough .kv-svg { display: block; width: 100%; font-family: inherit; overflow: visible; }
+    #kv-cache-walkthrough .kv-svg text { fill: var(--foreground); }
+    #kv-cache-walkthrough .kv-svg .secondary { fill: var(--muted-foreground); }
+    #kv-cache-walkthrough .kv-detail { min-height: calc(var(--font-size-base) * 3); margin-top: calc(var(--font-size-base) * .5); }
+    #kv-cache-walkthrough .kv-note { margin-top: calc(var(--font-size-base) * .5); }
+  </style>
+  <div class="kv-heading">
+    <h3 id="kv-phase">第 1 次前向 · 读入提示词</h3>
+    <span class="text-small text-muted tabular-nums" id="kv-counter">1 / 16</span>
+  </div>
+  <div class="viz-controls" role="group" aria-label="控制计算过程">
+    <button type="button" class="btn" id="kv-prev" disabled>上一步</button>
+    <button type="button" class="btn btn-primary" id="kv-play" aria-pressed="false">播放</button>
+    <button type="button" class="btn" id="kv-next">下一步</button>
+  </div>
+  <svg class="kv-svg" role="img" aria-labelledby="kv-svg-title kv-svg-desc"></svg>
+  <p class="kv-detail" id="kv-detail" role="status" aria-live="polite" aria-atomic="true"></p>
+  <p class="kv-note text-small text-muted">参考小模型的头 0 · 向量 2 维 · 显示两位小数 · “法、国”为示意的后续词</p>
+  <noscript>请返回教程，查看“缓存位置”和“第二次前向”的静态配图。</noscript>
+  <script>
+  (() => {
+    'use strict';
+    const root = document.getElementById('kv-cache-walkthrough');
+    const svg = root.querySelector('.kv-svg');
+    // 由 figures/gen_w3_cache_flow.py 重新计算并写入。
+    const TRACE = /* TRACE_START */{"words":["巴","黎","是","法"],"heads":2,"head_dim":2,"rounds":[{"input":["巴","黎","是"],"next":"法","layers":[{"q":[[-0.12597402930259705,0.6627392768859863],[-0.7662804126739502,0.21125157177448273],[0.5951604843139648,0.11264626681804657]],"k_new":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734]],"v_new":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456]],"k_all":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734]],"v_all":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456]],"weights":[[1.0,0.0,0.0],[0.47444722056388855,0.5255528092384338,0.0],[0.3746006190776825,0.35719582438468933,0.2682035565376282]],"out":[[-0.6061433553695679,1.1763246059417725],[0.19857409596443176,0.2113209068775177],[-0.1266552060842514,0.4406004250049591]]},{"q":[[-0.6677033305168152,0.3546278774738312],[1.145611047744751,0.8750284314155579],[-0.9432059526443481,-0.3195279836654663]],"k_new":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026]],"v_new":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085]],"k_all":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026]],"v_all":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085]],"weights":[[1.0,0.0,0.0],[0.4466078281402588,0.553392231464386,0.0],[0.42009052634239197,0.3552848994731903,0.2246246188879013]],"out":[[-0.017465323209762573,0.45582884550094604],[-0.25351306796073914,0.1307944506406784],[-0.168751522898674,0.24104182422161102]]}]},{"input":["法"],"next":"国","layers":[{"q":[[0.9470474720001221,-0.6699867248535156]],"k_new":[[-0.7488923072814941,-0.03710266947746277]],"v_new":[[-0.6730338335037231,0.0030270814895629883]],"k_all":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734],[-0.7488923072814941,-0.03710266947746277]],"v_all":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456],[-0.6730338335037231,0.0030270814895629883]],"weights":[[0.3555753827095032,0.2989265024662018,0.19771315157413483,0.1477849781513214]],"out":[[-0.2080356925725937,0.39518412947654724]]},{"q":[[-0.9645465016365051,-1.2139153480529785]],"k_new":[[0.5242856740951538,0.8926582932472229]],"v_new":[[0.44949501752853394,-0.054793067276477814]],"k_all":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026],[0.5242856740951538,0.8926582932472229]],"v_all":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085],[0.44949501752853394,-0.054793067276477814]],"weights":[[0.4360792636871338,0.3601997494697571,0.13249944150447845,0.07122156023979187]],"out":[[-0.13769672811031342,0.20429399609565735]]}]}]}/* TRACE_END */;
+    const NS = 'http://www.w3.org/2000/svg';
+    const operations = ['输入与嵌入', '第 0 层投影', '写入第 0 层缓存', '第 0 层注意力', '第 1 层投影', '写入第 1 层缓存', '第 1 层注意力', '选出下一个词'];
+    const notes = [
+      '输入“巴、黎、是”，位置 0、1、2；两层缓存都还是空的。',
+      '第 0 层为三个位置计算 Q/K/V；这里只展开最后位置“是”的数值。',
+      '第 0 层把三个位置的 K/V 写入缓存；Q 留在本次计算中。',
+      '三个 Q 各按因果规则读取 K/V；图示“是”的注意力权重与输出。',
+      '第 0 层输出经过后续计算，进入第 1 层；第 0 层 Q 已用完，K/V 仍保留。',
+      '第 1 层把自己算出的 K/V 写入自己的缓存，数值与第 0 层不同。',
+      '第 1 层完成注意力和后续计算，最后位置的表示交给输出头。',
+      '选出“法”。它还没有作为输入经过模型，所以两层缓存中都没有它的 K/V。',
+      '把上次选出的“法”作为新输入，位置接着用 3；旧三个位置无需再输入。',
+      '第 0 层只新算“法”的 Q/K/V；三个旧位置的 K/V 直接保留。',
+      '只补进“法”的 K/V。三个旧位置的数值保持不变，缓存长度变成 4。',
+      '“法”的新 Q 读取四个位置的 K/V，重新计算四个权重与注意力输出。',
+      '“法”的表示进入第 1 层；第 0 层 Q 已用完，第 1 层开始自己的投影。',
+      '第 1 层也补进“法”的 K/V；现在两层缓存各有四个位置。',
+      '第 1 层用自己的新 Q 读取自己的完整 K/V，再完成本层后续计算。',
+      '选出“国”。两层 K/V 缓存留给下一次前向；Q 不跨前向保存。'
+    ];
+    const previous = root.querySelector('#kv-prev');
+    const next = root.querySelector('#kv-next');
+    const play = root.querySelector('#kv-play');
+    let step = 0, timer = null, width = 0;
+    const validStep = value => Number.isInteger(value) && value >= 0 && value < 16;
+    const stored = window.openai?.widgetState;
+    if (validStep(stored?.privateContent?.step)) step = stored.privateContent.step;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const f = n => Math.abs(n) < .005 ? '0.00' : n.toFixed(2);
+    const color = { new: 'var(--viz-series-1)', query: 'var(--viz-series-2)', rule: 'var(--border)', old: 'var(--muted-foreground)' };
+    function element(tag, attrs = {}, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      parent.appendChild(node);
+      return node;
+    }
+    function text(value, x, y, attrs = {}, parent = svg) {
+      const node = element('text', { x, y, ...attrs }, parent);
+      node.textContent = value;
+      return node;
+    }
+    function rect(x, y, w, h, tone = null, parent = svg) {
+      return element('rect', { x, y, width: w, height: h, rx: 4,
+        fill: tone ? `color-mix(in srgb, ${tone} 10%, var(--background))` : 'var(--background)',
+        stroke: 'var(--border)', 'stroke-width': 1 }, parent);
+    }
+    function link(points, tone = color.rule, active = false) {
+      const line = element('path', { d: points, fill: 'none', stroke: active ? tone : color.rule, 'stroke-width': 1.4, 'marker-end': 'url(#kv-arrow)' });
+      return line;
+    }
+    function pulse(path, tone = color.new) {
+      if (reduced.matches) return;
+      const dot = element('circle', { r: 3.5, fill: tone });
+      const length = path.getTotalLength();
+      const start = performance.now();
+      function tick(time) {
+        if (!dot.isConnected) return;
+        const t = Math.min(1, (time - start) / 650);
+        const point = path.getPointAtLength(t * length);
+        dot.setAttribute('cx', point.x);
+        dot.setAttribute('cy', point.y);
+        if (t < 1) requestAnimationFrame(tick); else dot.remove();
+      }
+      requestAnimationFrame(tick);
+    }
+    function record(x, y, w, h, values, fresh, animate, source) {
+      const group = element('g', { 'data-new': fresh ? 'true' : 'false' });
+      rect(x, y, w, h, fresh ? color.new : null, group);
+      text(values ? f(values[0]) : '—', x + w / 2, y + 15, { 'text-anchor': 'middle', class: 'text-small' }, group);
+      if (values) text(f(values[1]), x + w / 2, y + 30, { 'text-anchor': 'middle', class: 'text-small' }, group);
+      if (fresh && animate && !reduced.matches) {
+        group.animate([{ transform: `translate(${source[0] - x - w / 2}px, ${source[1] - y - h / 2}px)` }, { transform: 'translate(0, 0)' }], { duration: 550, easing: 'ease-out' });
+      }
+    }
+    function draw(animate = false) {
+      const round = Math.floor(step / 8), phase = step % 8;
+      const data = TRACE.rounds[round];
+      const compact = width < 610;
+      const W = Math.max(280, width), rowHeight = compact ? 352 : 250;
+      const top = 100, H = top + rowHeight * 2 + (compact ? 110 : 84);
+      svg.replaceChildren();
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.style.height = `${H}px`;
+      const title = element('title', { id: 'kv-svg-title' });
+      title.textContent = `${round ? '第二次前向，只输入法' : '第一次前向，输入巴黎是'}：${operations[phase]}`;
+      const desc = element('desc', { id: 'kv-svg-desc' });
+      desc.textContent = notes[step] + ' 每层的右侧表格持续显示该层已经保存的 K/V。';
+      const defs = element('defs');
+      const marker = element('marker', { id: 'kv-arrow', markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: 'auto', markerUnits: 'userSpaceOnUse' }, defs);
+      element('path', { d: 'M1 1L7 4L1 7', fill: 'none', stroke: 'var(--muted-foreground)', 'stroke-width': 1.2 }, marker);
+      text('本次输入', 8, 23, { class: 'text-small secondary' });
+      data.input.forEach((word, i) => {
+        rect(76 + i * 52, 4, 42, 34, color.new);
+        text(word, 97 + i * 52, 26, { 'text-anchor': 'middle' });
+        text(`位置 ${round ? 3 : i}`, 97 + i * 52, 54, { 'text-anchor': 'middle', class: 'text-small secondary' });
+      });
+      text('词嵌入 + 位置嵌入', 8, 83, { class: 'text-small' });
+      link('M104 88V102');
+
+      for (let layer = 0; layer < 2; layer++) {
+        const y = top + layer * rowHeight;
+        const active = layer === 0 ? phase >= 1 && phase <= 3 : phase >= 4 && phase <= 6;
+        const writing = phase === (layer ? 5 : 2);
+        const attending = phase === (layer ? 6 : 3);
+        const done = phase > (layer ? 6 : 3);
+        const written = phase >= (layer ? 5 : 2);
+        const count = round ? (written ? 4 : 3) : (written ? 3 : 0);
+        const entries = round && !written ? TRACE.rounds[0].layers[layer] : data.layers[layer];
+        const qkv = data.layers[layer];
+        const px = 24, pw = compact ? W - 48 : Math.min(280, W * .39);
+        const cell = (pw - 16) / 3;
+        const cy = compact ? y + 140 : y + 34;
+        const cx = compact ? 24 : pw + 65;
+        const cw = W - cx - 14;
+        const col = (cw - 24) / 4;
+        const ay = compact ? y + 267 : y + 166;
+        text(`第 ${layer} 层`, 8, y + 19, { 'font-weight': 500 });
+        text(active ? `LayerNorm → 投影 · ${data.input.at(-1)}` : done ? '本层已完成 · Q 已用完' : '等待本层计算', px, y + 43, { class: 'text-small secondary' });
+        for (let j = 0; j < 3; j++) {
+          const kind = ['Q', 'K', 'V'][j];
+          const xx = px + j * (cell + 8);
+          const vals = qkv[kind === 'Q' ? 'q' : `${kind.toLowerCase()}_new`].at(-1);
+          rect(xx, y + 52, cell, 54, active ? (j === 0 ? color.query : color.new) : null);
+          text(active ? kind : kind === 'Q' && done ? 'Q · 已用完' : kind, xx + cell / 2, y + 69, { 'text-anchor': 'middle', class: 'text-small' });
+          text(active ? f(vals[0]) : '—', xx + cell / 2, y + 85, { 'text-anchor': 'middle', class: 'text-small' });
+          if (active) text(f(vals[1]), xx + cell / 2, y + 100, { 'text-anchor': 'middle', class: 'text-small' });
+        }
+        text(`第 ${layer} 层 K/V 缓存 · ${count} 个位置`, cx, cy - 12, { class: 'text-small', 'font-weight': 500 });
+        if (count === 0) {
+          text('K', cx + 5, cy + 40, { class: 'text-small' });
+          text('V', cx + 5, cy + 84, { class: 'text-small' });
+          text('空 · 尚未写入', cx + cw / 2, cy + 61, { 'text-anchor': 'middle', class: 'text-small secondary' });
+        }
+        for (let j = 0; j < 4; j++) {
+          if (j >= count) continue;
+          const xx = cx + 24 + j * col;
+          text(`${j}·${TRACE.words[j]}`, xx + (col - 4) / 2, cy + 7, { 'text-anchor': 'middle', class: 'text-small secondary' });
+          for (let kind = 0; kind < 2; kind++) {
+            const yy = cy + 17 + kind * 44;
+            if (j === 0) text(kind ? 'V' : 'K', cx + 5, yy + 23, { class: 'text-small' });
+            const isNew = writing && j < count && (round ? j === 3 : true);
+            record(xx, yy, col - 4, 38, j < count ? entries[kind ? 'v_all' : 'k_all'][j] : null,
+              isNew, animate, [px + (kind ? 2 : 1) * (cell + 8) + cell / 2, y + 80]);
+          }
+        }
+        // K/V 从投影位置写入；Q 走独立通道，不进入存储表。
+        let writePath, readPath, queryPath;
+        if (compact) {
+          link(`M${px + cell + 8 + cell / 2} ${y + 108}V${y + 110}H${px + pw - cell / 2}`, color.new, writing);
+          writePath = link(`M${px + pw - cell / 2} ${y + 108}V${cy - 4}`, color.new, writing);
+          queryPath = link(`M${px + cell / 2} ${y + 108}H10V${ay + 8}H24`, color.query, attending);
+          readPath = link(`M${cx + cw / 2} ${cy + 104}V${ay - 8}`, color.new, attending);
+        } else {
+          link(`M${px + cell + 8 + cell / 2} ${y + 108}V${y + 124}H${px + pw - cell / 2}`, color.new, writing);
+          writePath = link(`M${px + pw - cell / 2} ${y + 108}V${y + 124}H${cx - 12}V${cy + 48}H${cx}`, color.new, writing);
+          queryPath = link(`M${px + cell / 2} ${y + 108}V${ay - 8}`, color.query, attending);
+          readPath = link(`M${cx + 6} ${cy + 106}V${ay + 10}H${px + pw + 5}`, color.new, attending);
+          text('存 K/V', cx - 57, y + 117, { class: 'text-small secondary' });
+          text('读完整 K/V', cx + 12, ay + 14, { class: 'text-small secondary' });
+        }
+        rect(px, ay - 2, pw, 39, attending ? color.query : null);
+        text(attending ? `注意力输出 [${qkv.out.at(-1).map(f).join(', ')}]` : '注意力 → 输出投影、残差、MLP', px + pw / 2, ay + 20,
+          { 'text-anchor': 'middle', class: 'text-small' });
+        if (attending) {
+          const weights = qkv.weights.at(-1);
+          const segment = pw / weights.length;
+          weights.forEach((value, j) => {
+            const bx = px + j * segment;
+            element('rect', { x: bx + 2, y: ay + 42, width: (segment - 4) * value, height: 4, fill: color.new });
+            text(`${TRACE.words[j]} ${value.toFixed(2)}`, bx + segment / 2, ay + 62, { 'text-anchor': 'middle', class: 'text-small secondary' });
+          });
+          if (animate) { pulse(queryPath, color.query); pulse(readPath); }
+        } else if (writing && animate) pulse(writePath);
+        if (layer === 0) link(`M104 ${ay + 66}V${top + rowHeight + 2}`);
+      }
+      const headY = top + rowHeight * 2 + 20;
+      link(`M104 ${headY - 32}V${headY - 12}`);
+      text('最终 LayerNorm + lm_head', 8, headY + 6, { class: 'text-small' });
+      text('下一词（示意）', 8, headY + 40, { class: 'text-small secondary' });
+      rect(124, headY + 19, 48, 34, phase === 7 ? color.new : null);
+      text(phase === 7 ? data.next : '—', 148, headY + 42, { 'text-anchor': 'middle' });
+      if (phase === 7) text('K/V 留在各层，供下一次使用', compact ? 8 : 204, compact ? headY + 74 : headY + 42, { class: 'text-small secondary' });
+      root.querySelector('#kv-phase').textContent = `第 ${round + 1} 次前向 · ${operations[phase]}`;
+      root.querySelector('#kv-counter').textContent = `${step + 1} / 16`;
+      root.querySelector('#kv-detail').textContent = notes[step];
+      previous.disabled = step === 0;
+      next.disabled = step === 15;
+      play.textContent = timer ? '暂停' : step === 15 ? '重播' : '播放';
+      play.setAttribute('aria-pressed', String(Boolean(timer)));
+    }
+    function persist() {
+      window.openai?.setWidgetState?.({ modelContent: { round: Math.floor(step / 8) + 1, operation: operations[step % 8] }, privateContent: { step } })?.catch(() => {});
+    }
+    function stop() { if (timer) clearInterval(timer); timer = null; }
+    function move(value, manual = true) {
+      if (manual) stop();
+      step = Math.max(0, Math.min(15, value));
+      if (step === 15) stop();
+      draw(true);
+      persist();
+    }
+    previous.addEventListener('click', () => move(step - 1));
+    next.addEventListener('click', () => move(step + 1));
+    play.addEventListener('click', () => {
+      if (timer) { stop(); draw(); return; }
+      if (step === 15) step = 0;
+      timer = setInterval(() => move(step + 1, false), 2600);
+      draw();
+      persist();
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); draw(); } });
+    window.addEventListener('openai:set_globals', event => {
+      const restored = event.detail?.globals?.widgetState?.privateContent?.step;
+      if (validStep(restored) && restored !== step) { stop(); step = restored; draw(); }
+    });
+    new ResizeObserver(entries => {
+      const nextWidth = Math.floor(entries[0].contentRect.width);
+      if (nextWidth !== width) { width = nextWidth; draw(); }
+    }).observe(root);
+    width = Math.floor(root.getBoundingClientRect().width);
+    draw();
+  })();
+  </script>
+</div>
+<!-- END KV CACHE VISUAL -->
+</body>
+</html>
