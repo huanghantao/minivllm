@@ -58,7 +58,8 @@ torch.ones((2, 3))    # 2 行 3 列全 1
 ```
 
 你可能会想：全 0 全 1 有什么用？用处大了——**先造一张形状正确的空表，再往里填数**，
-是写张量代码最常见的起手式（Week 3 的 KV cache 就是这么干的）。
+是写张量代码常见的起手式。Week 4 的分页 KV cache 会预分配存储；
+Week 3 先用 `torch.cat` 逐步拼接，两个版本会让你看到分配内存的不同代价。
 
 > 💡 你可能会问：为什么默认是 `float32` 小数，不是整数？
 >
@@ -367,19 +368,21 @@ attention_weights.sum(dim=-1)                 # tensor([[[1., 1.]]])：两个 qu
 
 用式子写就是：
 
-$$C_{ij} = \sum_{k} A_{ik} \cdot B_{kj}$$
+$$
+C_{ij} = \sum_{k} A_{ik} \cdot B_{kj}
+$$
 
 别被 $\sum$ 吓到，它就是"把 k 从 0 数到尾，每一项乘起来再加"的缩写。
 手算一个例子（这正是测试 `test_matmul` 里的断言）：
 
-$a = \begin{bmatrix}1&2\\\\3&4\end{bmatrix}$，$b = \begin{bmatrix}5&6\\\\7&8\end{bmatrix}$：
+$a = \begin{bmatrix}1&2\\3&4\end{bmatrix}$，$b = \begin{bmatrix}5&6\\7&8\end{bmatrix}$：
 
 - 第 0 行第 0 列 = $1\times5 + 2\times7 = 19$；
 - 第 0 行第 1 列 = $1\times6 + 2\times8 = 22$；
 - 第 1 行第 0 列 = $3\times5 + 4\times7 = 43$；
 - 第 1 行第 1 列 = $3\times6 + 4\times8 = 50$。
 
-结果 $\begin{bmatrix}19&22\\\\43&50\end{bmatrix}$。
+结果 $\begin{bmatrix}19&22\\43&50\end{bmatrix}$。
 
 形状规则也只有一句：**a 是 (m, k)，b 是 (k, n)，结果 (m, n)**——
 中间那个 k 必须一样（不然"对应相乘"配不上对），结果取 a 的行数、b 的列数。
@@ -483,7 +486,10 @@ torch.testing.assert_close(one_hot @ embedding_weight, vectors)
 张量不止有形状和类型，还有"住址"：**device**。
 
 - `cpu`：住在内存里，用 CPU 算；
-- `mps`：住在 Mac 的 GPU 显存里，用 GPU 算（Apple Silicon 的 GPU 后端叫 MPS）。
+- `mps`：由 PyTorch 的 MPS 后端管理，用 Apple GPU 算。
+
+Apple Silicon 使用统一内存，CPU 和 GPU 共享物理内存，不是各有一根互不相通的内存条。
+但在 PyTorch 中，CPU 张量和 MPS 张量仍属于不同 device，计算时要遵守对应的设备规则。
 
 为什么要把表搬到 GPU？因为 GPU 擅长把矩阵乘里的大量乘加并行执行，
 而 LLM 的计算中有大量矩阵乘。实际能快多少，要看模型大小、输入长度和硬件；
@@ -695,8 +701,9 @@ next_token
 
 > **`last_token_logits` 从第 0 句话中，取出最后一个位置对全部候选 token 的评分。**
 
-> 💡 当前函数假设 `batch=1`。如果以后要同时处理多句话，通常会写成
-> `logits[:, -1, :]`，返回形状 `(batch, vocab_size)`。本周先只处理一句话。
+> 💡 当前函数假设 `batch=1`。同时处理多句话时，如果每句最后一列都是有效 token，
+> 可以用 `logits[:, -1, :]` 得到 `(batch, vocab_size)`。若句长不同并在右侧补了 padding，
+> 则要按每句的最后有效位置取分数，不能直接拿补齐后的最后一列。
 
 > 📌 对标 vLLM：真实 vLLM 同样只保留每个请求最新位置的 logits，再把它们送去采样。
 > Week 6 我们手写 `Sampler` 时，输入就是这一份 `(V,)` 的分数表。
@@ -728,6 +735,9 @@ next_token
 | `test_last_token_logits` | `last_token_logits` |
 | `test_count_params` | `count_params`（已给出，本来就绿） |
 
+`test_count_params` 只读取模型构造时已注册的参数，不调用 `forward`，
+因此不需要提前填写 Week 2 的模型计算方法。
+
 > 💡 你可能会问：CURRICULUM 里说的 `pytest tests/test_w1.py -k tensor` 呢？
 >
 > `-k tensor` 只会命中 `test_make_tensor` 一条（其他测试名字里没有 "tensor"）。
@@ -742,8 +752,8 @@ next_token
    每个函数都是一行，但**要求自己先想 30 秒再看教程提示**。
 2. 先跑 `.venv/bin/pytest tests/test_w1.py -k tensor` 点亮第一盏灯，
    再跑 `.venv/bin/pytest tests/test_w1.py -k "not generate"` 确认 9 条全绿。
-3. 手算挑战（不许跑代码）：$a = \begin{bmatrix}2&0\\\\1&3\end{bmatrix}$，
-   $b = \begin{bmatrix}1&4\\\\2&5\end{bmatrix}$，求 `a @ b`。
+3. 手算挑战（不许跑代码）：$a = \begin{bmatrix}2&0\\1&3\end{bmatrix}$，
+   $b = \begin{bmatrix}1&4\\2&5\end{bmatrix}$，求 `a @ b`。
    算完用 `.venv/bin/python` 交互模式验证。再顺手回答：结果的形状由谁决定？
 4. 把 2.4 节 softmax 的小分数表复制到交互环境，分别把 `dim` 设为 `0`、`1`、`-1`。
    先预测哪一组的和等于 1，再用 `sum` 验证。三种写法中，哪两种结果相同？输出形状会变吗？

@@ -59,5 +59,5 @@ IMPL=reference .venv/bin/pytest tests/test_w2.py
 ```
 
 > 📌 **划重点：** 本周不写任何"推理引擎"的东西，只写模型。但请记住 Week 1 的
-> 约定：`model(input_ids) -> logits` 这个接口不变——后面 6 周所有的加速，
-> 都是在这个接口不变的前提下做的手术。
+> 约定：`model(input_ids) -> logits` 这条基础调用继续保留。后面会为缓存增加参数，
+> 再为分页与批处理加入 `prefill`、`decode_batch` 等专门接口，把模型接入引擎。

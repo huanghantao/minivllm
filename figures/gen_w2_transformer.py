@@ -22,15 +22,19 @@ def transformer_map():
         box(ax, (1.6, y), 6.8, 1.5, "", fc="#f7f7f7", ec=C_GRAY)
         ax.text(5, y + 1.15, f"第 {i} 层（共 N 层）", ha="center", fontsize=11,
                 weight="bold")
-        box(ax, (1.9, y + 0.15), 3.0, 0.62, "LayerNorm → 注意力 → 残差",
+        box(ax, (1.9, y + 0.15), 2.8, 0.62, "LayerNorm → 注意力 → 残差",
             fc="#eaf7ea", ec="#2ca02c", fontsize=8.5)
-        box(ax, (5.1, y + 0.15), 3.0, 0.62, "LayerNorm → MLP → 残差",
+        box(ax, (5.3, y + 0.15), 2.8, 0.62, "LayerNorm → MLP → 残差",
             fc="#f3eaf7", ec="#9467bd", fontsize=8.5)
+        arrow(ax, (4.7, y + 0.46), (5.3, y + 0.46), lw=1.2)
     ax.text(5, 5.45, "⋮", fontsize=22, ha="center")
 
     box(ax, (2.5, 3.6), 5, 1.0, "LayerNorm → lm_head", fc="#fff3e6", ec=C_ORANGE)
     box(ax, (2.5, 1.8), 5, 1.0, "logits：每个位置一份「下一个词」分数", fc="#eef4fb", ec=C_BLUE)
     arrow(ax, (5, 10.0), (5, 9.5))
+    arrow(ax, (5, 7.9), (5, 7.55))
+    arrow(ax, (5, 6.0), (5, 5.8))
+    arrow(ax, (5, 5.15), (5, 4.7))
     arrow(ax, (5, 3.6), (5, 2.9))
     ax.text(5, 0.6, "生成时只取最后一个位置的 logits", fontsize=11, ha="center",
             color="#555555")
