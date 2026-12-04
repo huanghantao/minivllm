@@ -13,22 +13,22 @@ import torch
 
 def recompute_waste():
     """每一步，naive 都要把整段序列重算一遍。"""
-    words = ["巴", "黎", "是", "法", "国", "首", "都"]
-    steps = [3, 5, 7]  # 第 1/2/3 步时的序列长度
+    words = ["巴", "黎", "是", "法", "国"]
+    steps = [3, 4, 5]  # 第一次处理完整提示词，之后每步新增一个 token
     fig, axes = plt.subplots(3, 1, figsize=(9, 3.6))
-    for ax, L in zip(axes, steps):
+    for step_idx, (ax, L) in enumerate(zip(axes, steps)):
         for i in range(L):
-            color = C_ORANGE if i < L - 1 else C_RED
-            label = "重复计算" if i < L - 1 else "真正新算"
+            repeated = step_idx > 0 and i < L - 1
+            color = C_ORANGE if repeated else C_RED
             ax.add_patch(plt.Rectangle((i, 0), 0.92, 1, facecolor=color, alpha=0.75))
             if i < len(words):
                 ax.text(i + 0.46, 0.5, words[i], ha="center", va="center",
                         fontsize=12, color="white", weight="bold")
-        ax.set_xlim(-0.1, 7.2)
+        ax.set_xlim(-0.1, len(words) + 0.2)
         ax.set_ylim(-0.35, 1.35)
         ax.set_yticks([])
         ax.set_xticks([])
-        ax.set_ylabel(f"第 {steps.index(L) + 1} 步", fontsize=11, rotation=0,
+        ax.set_ylabel(f"第 {step_idx + 1} 步", fontsize=11, rotation=0,
                       labelpad=28, va="center")
         for spine in ax.spines.values():
             spine.set_visible(False)
