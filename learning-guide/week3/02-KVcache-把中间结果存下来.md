@@ -34,12 +34,13 @@
 | “是”，位置 2 | `[1, 1]` | `[2, 1]` | `[3, 2]` |
 | “法”，位置 3 | `[2, 1]` | `[0, 2]` | `[2, 3]` |
 
-K 和 V 各有一套固定的投影权重。下面按 `nn.Linear.weight` 的布局写：
+第 0 层的 Q、K、V 各有一套固定的投影权重。下面按 `nn.Linear.weight` 的布局写：
 **每一行权重与 `x` 做点积，算出输出的一个分量。**
 
 $$
-W_K=\begin{bmatrix}1&2\\0&1\end{bmatrix},\qquad
-W_V=\begin{bmatrix}2&0\\1&1\end{bmatrix}
+W_Q^{(0)}=\begin{bmatrix}1&0\\-1&0\end{bmatrix},\qquad
+W_K^{(0)}=\begin{bmatrix}1&2\\0&1\end{bmatrix},\qquad
+W_V^{(0)}=\begin{bmatrix}2&0\\1&1\end{bmatrix}
 $$
 
 ![从“巴”的词嵌入和位置嵌入相加得到 x，逐项展开与 K/V 权重的乘加，再将同一份计算结果保存到缓存](../../figures/out/w3_cache_numbers_origin.png)
@@ -90,13 +91,8 @@ v_cache = [[4, 5], [2, 5]]
 
 [单独打开：逐个算出 K/V 的数字](./interactive/kv-cache-origin.html)
 
-Q 也由输入乘以自己的权重得到。本例给定：
-
-$$
-W_Q=\begin{bmatrix}1&0\\-1&0\end{bmatrix}
-$$
-
-于是“巴”的输入 `[2, 3]` 得到 `Q = [2, -2]`；“是”的输入 `[3, 2]` 得到
+Q 也由输入乘以前面给定的 $W_Q^{(0)}$ 得到。“巴”的输入 `[2, 3]` 得到
+`Q = [2, -2]`；“是”的输入 `[3, 2]` 得到
 `Q = [3, -3]`。后面的配图和动画沿用这组计算结果。
 
 分头只是把投影结果重新分组、调整轴顺序，不会替这些分量再生成一套新数。
