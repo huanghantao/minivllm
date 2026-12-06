@@ -34,6 +34,7 @@
     #kv-cache-walkthrough .kv-svg .secondary { fill: var(--muted-foreground); }
     #kv-cache-walkthrough .kv-detail { min-height: calc(var(--font-size-base) * 3); margin-top: calc(var(--font-size-base) * .5); }
     #kv-cache-walkthrough .kv-note { margin-top: calc(var(--font-size-base) * .5); }
+    #kv-cache-walkthrough .kv-legend { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .5) calc(var(--font-size-base) * 1.5); margin-top: calc(var(--font-size-base) * .5); }
   </style>
   <div class="kv-heading">
     <h3 id="kv-phase">第 1 次前向 · 读入提示词</h3>
@@ -44,9 +45,13 @@
     <button type="button" class="btn btn-primary" id="kv-play" aria-pressed="false">播放</button>
     <button type="button" class="btn" id="kv-next">下一步</button>
   </div>
+  <div class="kv-legend text-small">
+    <span>Q/K/V：整数向量，不要求和为 1</span>
+    <span>softmax 后的注意力比例：行和为 1</span>
+  </div>
   <svg class="kv-svg" role="img" aria-labelledby="kv-svg-title kv-svg-desc"></svg>
   <p class="kv-detail" id="kv-detail" role="status" aria-live="polite" aria-atomic="true"></p>
-  <p class="kv-note text-small text-muted">参考小模型的头 0 · 向量 2 维 · 显示两位小数 · “法、国”为示意的后续词</p>
+  <p class="kv-note text-small text-muted">整数教学模型 · 一头、两维 · 省略 LayerNorm/MLP · “法、国”为示意的后续词 · 比例中的 ≈ 表示近似显示</p>
   <noscript>请返回教程，查看“缓存位置”和“第二次前向”的静态配图。</noscript>
   <script>
   (() => {
@@ -54,7 +59,7 @@
     const root = document.getElementById('kv-cache-walkthrough');
     const svg = root.querySelector('.kv-svg');
     // 由 figures/gen_w3_cache_flow.py 重新计算并写入。
-    const TRACE = /* TRACE_START */{"words":["巴","黎","是","法"],"heads":2,"head_dim":2,"rounds":[{"input":["巴","黎","是"],"next":"法","layers":[{"q":[[-0.12597402930259705,0.6627392768859863],[-0.7662804126739502,0.21125157177448273],[0.5951604843139648,0.11264626681804657]],"k_new":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734]],"v_new":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456]],"k_all":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734]],"v_all":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456]],"weights":[[1.0,0.0,0.0],[0.47444722056388855,0.5255528092384338,0.0],[0.3746006190776825,0.35719582438468933,0.2682035565376282]],"out":[[-0.6061433553695679,1.1763246059417725],[0.19857409596443176,0.2113209068775177],[-0.1266552060842514,0.4406004250049591]]},{"q":[[-0.6677033305168152,0.3546278774738312],[1.145611047744751,0.8750284314155579],[-0.9432059526443481,-0.3195279836654663]],"k_new":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026]],"v_new":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085]],"k_all":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026]],"v_all":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085]],"weights":[[1.0,0.0,0.0],[0.4466078281402588,0.553392231464386,0.0],[0.42009052634239197,0.3552848994731903,0.2246246188879013]],"out":[[-0.017465323209762573,0.45582884550094604],[-0.25351306796073914,0.1307944506406784],[-0.168751522898674,0.24104182422161102]]}]},{"input":["法"],"next":"国","layers":[{"q":[[0.9470474720001221,-0.6699867248535156]],"k_new":[[-0.7488923072814941,-0.03710266947746277]],"v_new":[[-0.6730338335037231,0.0030270814895629883]],"k_all":[[0.5250941514968872,-0.08952769637107849],[0.38120776414871216,0.07339288294315338],[-0.2862420380115509,0.0024983882904052734],[-0.7488923072814941,-0.03710266947746277]],"v_all":[[-0.6061433553695679,1.1763246059417725],[0.925039529800415,-0.6598442792892456],[-0.8576090335845947,0.8785942792892456],[-0.6730338335037231,0.0030270814895629883]],"weights":[[0.3555753827095032,0.2989265024662018,0.19771315157413483,0.1477849781513214]],"out":[[-0.2080356925725937,0.39518412947654724]]},{"q":[[-0.9645465016365051,-1.2139153480529785]],"k_new":[[0.5242856740951538,0.8926582932472229]],"v_new":[[0.44949501752853394,-0.054793067276477814]],"k_all":[[-0.41122162342071533,-0.4750276803970337],[-0.17070770263671875,-0.4434260129928589],[0.22986453771591187,0.40338459610939026],[0.5242856740951538,0.8926582932472229]],"v_all":[[-0.017465323209762573,0.45582884550094604],[-0.44401222467422485,-0.13152024149894714],[-0.01631021499633789,0.4286244213581085],[0.44949501752853394,-0.054793067276477814]],"weights":[[0.4360792636871338,0.3601997494697571,0.13249944150447845,0.07122156023979187]],"out":[[-0.13769672811031342,0.20429399609565735]]}]}]}/* TRACE_END */;
+    const TRACE = /* TRACE_START */{"words":["巴","黎","是","法"],"heads":1,"head_dim":2,"rounds":[{"input":["巴","黎","是"],"next":"法","layers":[{"x":[[2,3],[1,4],[3,2]],"q":[[2,-2],[1,-1],[3,-3]],"k_new":[[8,3],[9,4],[7,2]],"v_new":[[4,5],[2,5],[6,5]],"k_all":[[8,3],[9,4],[7,2]],"v_all":[[4,5],[2,5],[6,5]],"weights":[[1.0,0.0,0.0],[0.5,0.5,0.0],[0.3333333333333333,0.3333333333333333,0.3333333333333333]],"out":[[4.0,5.0],[3.0,5.0],[4.0,5.0]]},{"x":[[6,8],[4,9],[7,7]],"q":[[2,-2],[5,-5],[0,0]],"k_new":[[20,6],[17,4],[21,7]],"v_new":[[14,16],[13,18],[14,14]],"k_all":[[20,6],[17,4],[21,7]],"v_all":[[14,16],[13,18],[14,14]],"weights":[[1.0,0.0,0.0],[0.9716820814573542,0.028317918542645693,0.0],[0.3333333333333333,0.3333333333333333,0.3333333333333333]],"out":[[14.0,16.0],[13.971682081457354,16.05663583708529],[13.666666666666666,15.999999999999998]]}]},{"input":["法"],"next":"国","layers":[{"x":[[2,3]],"q":[[2,-2]],"k_new":[[8,3]],"v_new":[[4,5]],"k_all":[[8,3],[9,4],[7,2],[8,3]],"v_all":[[4,5],[2,5],[6,5],[4,5]],"weights":[[0.25,0.25,0.25,0.25]],"out":[[4.0,5.0]]},{"x":[[6,8]],"q":[[2,-2]],"k_new":[[20,6]],"v_new":[[14,16]],"k_all":[[20,6],[17,4],[21,7],[20,6]],"v_all":[[14,16],[13,18],[14,14],[14,16]],"weights":[[0.3083453609246839,0.07496391722594825,0.3083453609246839,0.3083453609246839]],"out":[[13.925036082774051,15.533237112602528]]}]}]}/* TRACE_END */;
     const NS = 'http://www.w3.org/2000/svg';
     const operations = ['输入与嵌入', '第 0 层投影', '写入第 0 层缓存', '第 0 层注意力', '第 1 层投影', '写入第 1 层缓存', '第 1 层注意力', '选出下一个词'];
     const notes = [
@@ -62,9 +67,9 @@
       '第 0 层为三个位置计算 Q/K/V；这里只展开最后位置“是”的数值。',
       '第 0 层把三个位置的 K/V 写入缓存；Q 留在本次计算中。',
       '三个 Q 各按因果规则读取 K/V；图示“是”的注意力权重与输出。',
-      '第 0 层输出经过后续计算，进入第 1 层；第 0 层 Q 已用完，K/V 仍保留。',
+      '第 0 层的注意力输出加上残差，进入第 1 层；第 0 层 Q 已用完，K/V 仍保留。',
       '第 1 层把自己算出的 K/V 写入自己的缓存，数值与第 0 层不同。',
-      '第 1 层完成注意力和后续计算，最后位置的表示交给输出头。',
+      '第 1 层完成注意力和残差计算，最后位置的表示交给输出头。',
       '选出“法”。它还没有作为输入经过模型，所以两层缓存中都没有它的 K/V。',
       '把上次选出的“法”作为新输入，位置接着用 3；旧三个位置无需再输入。',
       '第 0 层只新算“法”的 Q/K/V；三个旧位置的 K/V 直接保留。',
@@ -78,12 +83,24 @@
     const previous = root.querySelector('#kv-prev');
     const next = root.querySelector('#kv-next');
     const play = root.querySelector('#kv-play');
-    let step = 0, timer = null, width = 0;
+    let step = Number(root.dataset.startStep || 0), timer = null, width = 0;
     const validStep = value => Number.isInteger(value) && value >= 0 && value < 16;
     const stored = window.openai?.widgetState;
     if (validStep(stored?.privateContent?.step)) step = stored.privateContent.step;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const f = n => Math.abs(n) < .005 ? '0.00' : n.toFixed(2);
+    const f = n => {
+      if (!Number.isInteger(n)) throw new Error('Q/K/V 教学例子必须是整数计算结果');
+      return String(n);
+    };
+    const vector = values => `[${values.map(f).join(', ')}]`;
+    function ratios(row) {
+      const visible = row.filter(n => n > 0);
+      if (visible.every(n => Math.abs(n - 1 / visible.length) < 1e-12)) {
+        const unit = visible.length === 1 ? '1' : `1/${visible.length}`;
+        return row.map(n => n > 0 ? unit : '0');
+      }
+      return row.map(n => `≈${n.toFixed(2)}`);
+    }
     const color = { new: 'var(--viz-series-1)', query: 'var(--viz-series-2)', rule: 'var(--border)', old: 'var(--muted-foreground)' };
     function element(tag, attrs = {}, parent = svg) {
       const node = document.createElementNS(NS, tag);
@@ -123,8 +140,7 @@
     function record(x, y, w, h, values, fresh, animate, source) {
       const group = element('g', { 'data-new': fresh ? 'true' : 'false' });
       rect(x, y, w, h, fresh ? color.new : null, group);
-      text(values ? f(values[0]) : '—', x + w / 2, y + 15, { 'text-anchor': 'middle', class: 'text-small' }, group);
-      if (values) text(f(values[1]), x + w / 2, y + 30, { 'text-anchor': 'middle', class: 'text-small' }, group);
+      text(values ? vector(values) : '—', x + w / 2, y + h / 2 + 4, { 'text-anchor': 'middle', class: 'text-small' }, group);
       if (fresh && animate && !reduced.matches) {
         group.animate([{ transform: `translate(${source[0] - x - w / 2}px, ${source[1] - y - h / 2}px)` }, { transform: 'translate(0, 0)' }], { duration: 550, easing: 'ease-out' });
       }
@@ -172,15 +188,14 @@
         const col = (cw - 24) / 4;
         const ay = compact ? y + 267 : y + 166;
         text(`第 ${layer} 层`, 8, y + 19, { 'font-weight': 500 });
-        text(active ? `LayerNorm → 投影 · ${data.input.at(-1)}` : done ? '本层已完成 · Q 已用完' : '等待本层计算', px, y + 43, { class: 'text-small secondary' });
+        text(active ? `本层输入 → 投影 · ${data.input.at(-1)}` : done ? '本层已完成 · Q 已用完' : '等待本层计算', px, y + 43, { class: 'text-small secondary' });
         for (let j = 0; j < 3; j++) {
           const kind = ['Q', 'K', 'V'][j];
           const xx = px + j * (cell + 8);
           const vals = qkv[kind === 'Q' ? 'q' : `${kind.toLowerCase()}_new`].at(-1);
           rect(xx, y + 52, cell, 54, active ? (j === 0 ? color.query : color.new) : null);
           text(active ? kind : kind === 'Q' && done ? 'Q · 已用完' : kind, xx + cell / 2, y + 69, { 'text-anchor': 'middle', class: 'text-small' });
-          text(active ? f(vals[0]) : '—', xx + cell / 2, y + 85, { 'text-anchor': 'middle', class: 'text-small' });
-          if (active) text(f(vals[1]), xx + cell / 2, y + 100, { 'text-anchor': 'middle', class: 'text-small' });
+          text(active ? vector(vals) : '—', xx + cell / 2, y + 92, { 'text-anchor': 'middle', class: 'text-small' });
         }
         text(`第 ${layer} 层 K/V 缓存 · ${count} 个位置`, cx, cy - 12, { class: 'text-small', 'font-weight': 500 });
         if (count === 0) {
@@ -216,15 +231,16 @@
           text('读完整 K/V', cx + 12, ay + 14, { class: 'text-small secondary' });
         }
         rect(px, ay - 2, pw, 39, attending ? color.query : null);
-        text(attending ? `注意力输出 [${qkv.out.at(-1).map(f).join(', ')}]` : '注意力 → 输出投影、残差、MLP', px + pw / 2, ay + 20,
+        text(attending ? 'softmax 比例（行和=1）→ 混合 V' : '注意力 → 输出 + 残差', px + pw / 2, ay + 20,
           { 'text-anchor': 'middle', class: 'text-small' });
         if (attending) {
           const weights = qkv.weights.at(-1);
+          const labels = ratios(weights);
           const segment = pw / weights.length;
           weights.forEach((value, j) => {
             const bx = px + j * segment;
             element('rect', { x: bx + 2, y: ay + 42, width: (segment - 4) * value, height: 4, fill: color.new });
-            text(`${TRACE.words[j]} ${value.toFixed(2)}`, bx + segment / 2, ay + 62, { 'text-anchor': 'middle', class: 'text-small secondary' });
+            text(`${TRACE.words[j]} ${labels[j]}`, bx + segment / 2, ay + 62, { 'text-anchor': 'middle', class: 'text-small secondary' });
           });
           if (animate) { pulse(queryPath, color.query); pulse(readPath); }
         } else if (writing && animate) pulse(writePath);
@@ -232,7 +248,7 @@
       }
       const headY = top + rowHeight * 2 + 20;
       link(`M104 ${headY - 32}V${headY - 12}`);
-      text('最终 LayerNorm + lm_head', 8, headY + 6, { class: 'text-small' });
+      text('输出头（词序示意）', 8, headY + 6, { class: 'text-small' });
       text('下一词（示意）', 8, headY + 40, { class: 'text-small secondary' });
       rect(124, headY + 19, 48, 34, phase === 7 ? color.new : null);
       text(phase === 7 ? data.next : '—', 148, headY + 42, { 'text-anchor': 'middle' });

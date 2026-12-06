@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>K/V 的数字从哪里来</title>
+  <style>
+    :root { color-scheme: light dark; --font-size-base: 14px; --background: #fff; --foreground: #242930; --muted-foreground: #616b79; --primary: #242930; --primary-foreground: #fff; --border: #d9dee6; --viz-series-1: #1677b8; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; font-size: var(--font-size-base); }
+    @media(prefers-color-scheme:dark) { :root { --background:#191c22; --foreground:#e9edf3; --muted-foreground:#abb4c1; --primary:#e9edf3; --primary-foreground:#191c22; --border:#424a57; --viz-series-1:#76b9e6; } }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:18px; background:var(--background); color:var(--foreground); }
+    h3,p { margin:0; }
+    h3 { font-size:1.1rem; font-weight:500; }
+    .text-small { font-size:.857rem; }
+    .text-muted { color:var(--muted-foreground); }
+    .tabular-nums { font-variant-numeric:tabular-nums; }
+    .viz-controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .btn { min-height:36px; padding:7px 14px; border:1px solid var(--border); border-radius:6px; color:var(--foreground); background:transparent; font:inherit; cursor:pointer; }
+    .btn-primary { background:var(--primary); color:var(--primary-foreground); border-color:var(--primary); }
+    .btn:disabled { opacity:.4; cursor:default; }
+    .btn:focus-visible { outline:2px solid var(--viz-series-1); outline-offset:3px; }
+    @media(pointer:coarse) { .btn { min-height:44px; } }
+  </style>
+</head>
+<body>
+<!-- BEGIN KV ORIGIN VISUAL -->
+<div id="kv-number-origin">
+  <style>
+    #kv-number-origin { color:var(--foreground); }
+    #kv-number-origin .origin-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:calc(var(--font-size-base)*.5); margin-bottom:calc(var(--font-size-base)*.75); }
+    #kv-number-origin .origin-svg { display:block; width:100%; font-family:inherit; }
+    #kv-number-origin .origin-svg text { fill:var(--foreground); }
+    #kv-number-origin .origin-svg .secondary { fill:var(--muted-foreground); }
+    #kv-number-origin .origin-detail { min-height:calc(var(--font-size-base)*3); margin-top:calc(var(--font-size-base)*.5); }
+    #kv-number-origin .origin-note { margin-top:calc(var(--font-size-base)*.5); }
+  </style>
+  <div class="origin-heading">
+    <h3 id="origin-title">先查表，得到本次输入向量</h3>
+    <span class="text-small text-muted tabular-nums" id="origin-count">1 / 7</span>
+  </div>
+  <div class="viz-controls" role="group" aria-label="逐步追溯 K/V 的计算">
+    <button type="button" class="btn" id="origin-prev" disabled>上一步</button>
+    <button type="button" class="btn btn-primary" id="origin-play" aria-pressed="false">播放</button>
+    <button type="button" class="btn" id="origin-next">下一步</button>
+  </div>
+  <svg class="origin-svg" role="img" aria-labelledby="origin-svg-title origin-svg-desc"></svg>
+  <p class="origin-detail" id="origin-detail" role="status" aria-live="polite" aria-atomic="true"></p>
+  <p class="origin-note text-small text-muted">K/V 是向量分量，不要求和为 1 · 手算例：参数给定，一层、一头、两维，省略 LayerNorm</p>
+  <script>
+  (() => {
+    'use strict';
+    const root=document.getElementById('kv-number-origin');
+    const svg=root.querySelector('.origin-svg');
+    const EXAMPLE=/* EXAMPLE_START */{"words":["巴","黎","是","法"],"embedding":[[1,2],[0,2],[1,1],[2,1]],"position":[[1,1],[1,2],[2,1],[0,2]],"x":[[2,3],[1,4],[3,2],[2,3]],"wq":[[1,0],[-1,0]],"wk":[[1,2],[0,1]],"wv":[[2,0],[1,1]],"q":[[2,-2],[1,-1],[3,-3],[2,-2]],"k":[[8,3],[9,4],[7,2],[8,3]],"v":[[4,5],[2,5],[6,5],[4,5]]}/* EXAMPLE_END */;
+    const titles=['先查表，得到本次输入向量','算 K 的第 1 个数','算 K 的第 2 个数','用另一套权重算 V','把算出的 K/V 留到下次','新位置仍用同一套权重','旧结果保留，追加新结果'];
+    const details=[
+      '“巴”查词表得 [1, 2]，位置 0 查位置表得 [1, 1]；逐项相加，x = [2, 3]。',
+      'K 的第 1 行权重是 [1, 2]：2×1 + 3×2 = 8。',
+      'K 的第 2 行权重是 [0, 1]：2×0 + 3×1 = 3，因此 K = [8, 3]。',
+      'V 用自己的权重：[2, 0] 算出 4，[1, 1] 算出 5，因此 V = [4, 5]。',
+      '缓存只是保存这些乘加的结果：K 留下 [8, 3]，V 留下 [4, 5]。',
+      '“黎”的 x = [1, 4]，同一套权重算出 K = [9, 4]、V = [2, 5]；旧缓存仍在。',
+      '缓存里现在有两个位置的结果；旧位置的 K/V 无需再乘一次权重。'
+    ];
+    const previous=root.querySelector('#origin-prev'), next=root.querySelector('#origin-next'), play=root.querySelector('#origin-play');
+    const NS='http://www.w3.org/2000/svg';
+    let step=Number(root.dataset.startStep||0),timer=null,width=0;
+    const valid=n=>Number.isInteger(n)&&n>=0&&n<7;
+    const saved=window.openai?.widgetState?.privateContent?.originStep;
+    if(valid(saved)) step=saved;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const tone='var(--viz-series-1)';
+    function node(tag,attrs={},parent=svg) { const el=document.createElementNS(NS,tag); for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v); parent.appendChild(el); return el; }
+    function label(value,x,y,attrs={},parent=svg) { const el=node('text',{x,y,...attrs},parent); el.textContent=value; return el; }
+    function rectangle(x,y,w,h,active=false,parent=svg) { return node('rect',{x,y,width:w,height:h,rx:4,fill:active?`color-mix(in srgb,${tone} 12%,var(--background))`:'var(--background)',stroke:'var(--border)','stroke-width':1},parent); }
+    function link(x1,y1,x2,y2,active=false) { node('line',{x1,y1,x2,y2,stroke:active?tone:'var(--border)','stroke-width':1.4,'marker-end':'url(#origin-arrow)'}); }
+    function values(vector,x,y,w,active=false,parent=svg) {
+      rectangle(x,y,w,32,active,parent);
+      label(`[${vector.join(', ')}]`,x+w/2,y+22,{'text-anchor':'middle'},parent);
+    }
+    function draw(animate=false) {
+      const W=Math.max(280,width), compact=W<600, token=step>=5?1:0;
+      const top=compact?197:117, half=(W-48)/2, blockWidth=compact?W-32:half;
+      const matrixHeight=183, cacheY=compact?top+matrixHeight*2+28:top+matrixHeight+26;
+      const H=cacheY+153;
+      const x=EXAMPLE.x[token];
+      svg.replaceChildren(); svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.style.height=`${H}px`;
+      const title=node('title',{id:'origin-svg-title'});title.textContent=titles[step];
+      const desc=node('desc',{id:'origin-svg-desc'});desc.textContent=details[step];
+      const defs=node('defs'), marker=node('marker',{id:'origin-arrow',markerWidth:8,markerHeight:8,refX:7,refY:4,orient:'auto',markerUnits:'userSpaceOnUse'},defs);
+      node('path',{d:'M1 1L7 4L1 7',fill:'none',stroke:'var(--muted-foreground)','stroke-width':1.2},marker);
+      label(`本次位置 ${token} · ${EXAMPLE.words[token]}`,16,30,{'font-weight':500});
+      const sourceWidth=compact?W-190:145;
+      const sourceRows=[['词嵌入表（给定）',EXAMPLE.embedding[token]],['位置表（给定）',EXAMPLE.position[token]],['逐项相加得到 x',x]];
+      sourceRows.forEach(([name,vector],i)=>{
+        const bx=compact?16:16+i*(W-24)/3;
+        const by=compact?48+i*46:49;
+        if(compact) { label(name,bx,by+21,{class:'text-small'}); values(vector,180,by,W-196,i===2); }
+        else { label(name,bx,by,{class:'text-small'}); values(vector,bx,by+10,sourceWidth,i===2); }
+      });
+      if(!compact) { label('+',W/3-16,81); label('=',W*2/3-24,81); }
+      for(let kind=0;kind<2;kind++) {
+        const bx=compact?16:16+kind*(half+16), by=top+(compact?kind*matrixHeight:0);
+        const name=kind?'V':'K', weights=EXAMPLE[kind?'wv':'wk'];
+        label(`${name}：每行权重与 x 做点积`,bx,by+14,{'font-weight':500});
+        weights.forEach((row,r)=>{
+          const ready=step>=5||(kind===0?step>=r+1:step>=3);
+          const selected=step>=5||(kind===0?step===r+1:step===3);
+          const yy=by+31+r*49;
+          const ww=blockWidth;
+          rectangle(bx,yy,ww,40,selected);
+          label(`权重 [${row.join(', ')}]`,bx+8,yy+16,{class:'text-small'});
+          label(`${x[0]}×${row[0]} + ${x[1]}×${row[1]}`,bx+8,yy+33,{class:'text-small'});
+          label('=',bx+ww-74,yy+26);
+          rectangle(bx+ww-54,yy+5,44,30,ready);
+          label(ready?EXAMPLE[kind?'v':'k'][token][r]:'?',bx+ww-32,yy+26,{'text-anchor':'middle','data-result':`${name}${r}`});
+        });
+        const complete=kind===0?step>=2:step>=3;
+        label(`本次算出的 ${name}`,bx,by+158,{class:'text-small'});
+        const result=complete?EXAMPLE[kind?'v':'k'][token]:['?','?'];
+        values(result,bx+120,by+137,Math.max(96,blockWidth-120),complete);
+      }
+      label('KV cache · 保留到下次的结果',16,cacheY+12,{'font-weight':500});
+      const count=step<4?0:step<6?1:2, cw=Math.min(160,(W-62)/2);
+      label('K',16,cacheY+66);label('V',16,cacheY+110);
+      if(!count) label('空 · 尚未保存',66,cacheY+75,{class:'text-small secondary'});
+      for(let i=0;i<count;i++) {
+        const bx=42+i*(cw+12);
+        label(`位置 ${i} · ${EXAMPLE.words[i]}`,bx+cw/2,cacheY+35,{'text-anchor':'middle',class:'text-small'});
+        for(let kind=0;kind<2;kind++) {
+          const fresh=step===4||step===6&&i===1;
+          const group=node('g',{'data-cached':`${i}-${kind?'V':'K'}`});
+          values(EXAMPLE[kind?'v':'k'][i],bx,cacheY+44+kind*44,cw,fresh,group);
+          if(fresh&&animate&&!reduced.matches) {
+            const sourceX=(compact?16:16+kind*(half+16))+120+Math.max(96,blockWidth-120)/2;
+            const sourceY=top+(compact?kind*matrixHeight:0)+153;
+            const targetX=bx+cw/2, targetY=cacheY+60+kind*44;
+            group.animate([{transform:`translate(${sourceX-targetX}px,${sourceY-targetY}px)`},{transform:'translate(0,0)'}],{duration:550,easing:'ease-out'});
+          }
+        }
+      }
+      root.querySelector('#origin-title').textContent=titles[step];
+      root.querySelector('#origin-count').textContent=`${step+1} / 7`;
+      root.querySelector('#origin-detail').textContent=details[step];
+      previous.disabled=step===0;next.disabled=step===6;
+      play.textContent=timer?'暂停':step===6?'重播':'播放';play.setAttribute('aria-pressed',String(Boolean(timer)));
+    }
+    function persist() { window.openai?.setWidgetState?.({modelContent:{topic:'K/V 数值来源',step:titles[step]},privateContent:{originStep:step}})?.catch(()=>{}); }
+    function stop() { if(timer) clearInterval(timer);timer=null; }
+    function move(value,manual=true) { if(manual)stop();step=Math.max(0,Math.min(6,value));if(step===6)stop();draw(true);persist(); }
+    previous.addEventListener('click',()=>move(step-1));next.addEventListener('click',()=>move(step+1));
+    play.addEventListener('click',()=>{if(timer){stop();draw();return;}if(step===6)step=0;timer=setInterval(()=>move(step+1,false),3000);draw();persist();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();draw();}});
+    window.addEventListener('openai:set_globals',event=>{const restored=event.detail?.globals?.widgetState?.privateContent?.originStep;if(valid(restored)&&restored!==step){stop();step=restored;draw();}});
+    new ResizeObserver(entries=>{const nextWidth=Math.floor(entries[0].contentRect.width);if(nextWidth!==width){width=nextWidth;draw();}}).observe(root);
+    width=Math.floor(root.getBoundingClientRect().width);draw();
+  })();
+  </script>
+</div>
+<!-- END KV ORIGIN VISUAL -->
+</body>
+</html>
