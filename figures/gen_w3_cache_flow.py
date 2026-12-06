@@ -2,7 +2,7 @@
 
 运行：.venv/bin/python figures/gen_w3_cache_flow.py
 简化模型省略 LayerNorm、MLP，输出投影取恒等映射。两层输入通过注意力与残差接力，
-Q/K/V 都由明确给定的整数参数计算；softmax 比例使用参考实现计算，按行归一化。
+Q/K/V 都由明确给定的整数参数计算；softmax 与缓存读写使用参考实现核对。
 教学例子使用整数取值；真实模型的 K/V 仍以浮点张量存储。
 """
 
@@ -162,7 +162,7 @@ def storage(ax, layer, words, xy, width=5.6, new_start=0):
 def overview(trace):
     fig, ax = canvas(w=12, h=8.8, xlim=(0, 13), ylim=(0, 10))
     ax.text(.3, 9.65, "缓存位置：每一层投影后，留下该层自己的 K / V", fontsize=16, weight="bold")
-    ax.text(.3, 9.23, "整数教学模型 · 省略 LayerNorm / MLP，输出投影取恒等；Q/K/V 不要求和为 1", fontsize=10, color=C_GRAY)
+    ax.text(.3, 9.23, "整数教学模型 · 省略 LayerNorm / MLP，输出投影取恒等 · 每层保存自己的 K / V", fontsize=10, color=C_GRAY)
     for j, word in enumerate(["巴", "黎", "是"]):
         token(ax, word, 1.9 + j * .86, 8.42)
     box(ax, (1.45, 7.38), 3.4, .58, "词嵌入 + 位置嵌入", ec=C_ORANGE, fc="#fff3e6")
@@ -195,7 +195,7 @@ def decode_flow(trace):
     layer = trace["rounds"][1]["layers"][0]
     fig, ax = canvas(w=12, h=8, xlim=(0, 13), ylim=(0, 9))
     ax.text(.3, 8.65, "第二次前向 · 第 0 层：新 Q 读取旧 K / V 与自己的 K / V", fontsize=15, weight="bold")
-    ax.text(.3, 8.2, "本次只输入“法”（位置 3）。Q/K/V 用整数；仅 softmax 比例的行和为 1。", fontsize=11, color=C_GRAY)
+    ax.text(.3, 8.2, "本次只输入“法”（位置 3），为它计算 Q/K/V，再接入第 0 层的历史缓存。", fontsize=11, color=C_GRAY)
     box(ax, (.4, 6.9), 3.7, .72, "“法” → 查表相加 → x = [2, 3]", ec=C_ORANGE, fc="#fff3e6", fontsize=10)
     arrow(ax, (2.25, 6.8), (2.25, 6.2))
     for j, kind in enumerate(["Q", "K", "V"]):
@@ -219,7 +219,7 @@ def decode_flow(trace):
         x = .48 + j * 1.08
         ax.bar(x + .45, weight, width=.6, bottom=1.13, color=C_BLUE, alpha=.8)
         ax.text(x + .45, .82, f"{trace['words'][j]}\n{labels[j]}", ha="center", va="top", fontsize=10)
-    ax.text(.45, 1.82, "softmax 后的比例：这一行合计 1", fontsize=10)
+    ax.text(.45, 1.82, "本次 softmax 得到的注意力比例", fontsize=10)
     ax.text(6.35, 2.05, "三个旧位置的向量原样保留，只增加最后一列。", fontsize=10, color=C_GRAY)
     box(ax, (6.35, .8), 5.75, .83, "按这些比例混合 V → 本次注意力输出", ec=C_PURPLE, fc="#f5effb", fontsize=11)
     arrow(ax, (4.9, 2.6), (6.2, 1.3), color=C_PURPLE)
@@ -249,7 +249,7 @@ def main():
     numbers_origin(example)
     overview(trace)
     decode_flow(trace)
-    print("  checked: integer Q/K/V, unchanged history, cached/full attention agree, softmax rows sum to 1")
+    print("  checked: integer Q/K/V, unchanged history, cached/full attention agree")
 
 
 if __name__ == "__main__":

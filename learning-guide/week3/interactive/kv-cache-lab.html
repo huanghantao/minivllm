@@ -34,7 +34,6 @@
     #kv-cache-walkthrough .kv-svg .secondary { fill: var(--muted-foreground); }
     #kv-cache-walkthrough .kv-detail { min-height: calc(var(--font-size-base) * 3); margin-top: calc(var(--font-size-base) * .5); }
     #kv-cache-walkthrough .kv-note { margin-top: calc(var(--font-size-base) * .5); }
-    #kv-cache-walkthrough .kv-legend { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .5) calc(var(--font-size-base) * 1.5); margin-top: calc(var(--font-size-base) * .5); }
   </style>
   <div class="kv-heading">
     <h3 id="kv-phase">第 1 次前向 · 读入提示词</h3>
@@ -44,10 +43,6 @@
     <button type="button" class="btn" id="kv-prev" disabled>上一步</button>
     <button type="button" class="btn btn-primary" id="kv-play" aria-pressed="false">播放</button>
     <button type="button" class="btn" id="kv-next">下一步</button>
-  </div>
-  <div class="kv-legend text-small">
-    <span>Q/K/V：整数向量，不要求和为 1</span>
-    <span>softmax 后的注意力比例：行和为 1</span>
   </div>
   <svg class="kv-svg" role="img" aria-labelledby="kv-svg-title kv-svg-desc"></svg>
   <p class="kv-detail" id="kv-detail" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -231,7 +226,7 @@
           text('读完整 K/V', cx + 12, ay + 14, { class: 'text-small secondary' });
         }
         rect(px, ay - 2, pw, 39, attending ? color.query : null);
-        text(attending ? 'softmax 比例（行和=1）→ 混合 V' : '注意力 → 输出 + 残差', px + pw / 2, ay + 20,
+        text(attending ? 'softmax → 按比例混合 V' : '注意力 → 输出 + 残差', px + pw / 2, ay + 20,
           { 'text-anchor': 'middle', class: 'text-small' });
         if (attending) {
           const weights = qkv.weights.at(-1);
