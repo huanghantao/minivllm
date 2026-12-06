@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import sys
+from fractions import Fraction
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,6 +20,27 @@ from reference.cache.kv_cache import NaiveKVCache
 from reference.model.attention import make_causal_mask, scaled_dot_product_attention
 
 import torch
+
+
+def output_labels(x, v, out, weights):
+    """均分时用精确分数展示输出；其他结果明确标为近似值。"""
+    attention, residual = [], []
+    values = v.tolist()
+    for x_row, out_row, row in zip(x.tolist(), out.tolist(), weights.tolist()):
+        visible = [i for i, weight in enumerate(row) if weight > 0]
+        if all(abs(row[i] - 1 / len(visible)) < 1e-12 for i in visible):
+            exact = [Fraction(sum(values[i][d] for i in visible), len(visible))
+                     for d in range(len(x_row))]
+            torch.testing.assert_close(torch.tensor([float(n) for n in exact], dtype=out.dtype),
+                                       torch.tensor(out_row, dtype=out.dtype))
+            attention.append("[" + ", ".join(str(n) for n in exact) + "]")
+            residual.append("[" + ", ".join(str(n + a) for n, a in zip(exact, x_row)) + "]")
+        else:
+            def approx(numbers):
+                return "≈ [" + ", ".join(f"{n:.2f}".rstrip("0").rstrip(".") for n in numbers) + "]"
+            attention.append(approx(out_row))
+            residual.append(approx([n + a for n, a in zip(out_row, x_row)]))
+    return attention, residual
 
 
 def collect_trace(example=None):
@@ -60,12 +82,19 @@ def collect_trace(example=None):
             out, weights = attend(q, k, v)
             full_out, _ = attend(*[t[:end] for t in projections])
             torch.testing.assert_close(out, full_out[start:end])
+            x = inputs[layer][start:end]
+            residual = out + x.to(out.dtype)
+            if layer == 0:
+                torch.testing.assert_close(residual, inputs[1][start:end].to(out.dtype))
+            out_display, residual_display = output_labels(x, v, out, weights)
             assert q.dtype == k.dtype == v.dtype == torch.int64
             current["layers"].append({
-                "x": inputs[layer][start:end].tolist(), "q": q.tolist(),
+                "x": x.tolist(), "q": q.tolist(),
                 "k_new": k_new.tolist(), "v_new": v_new.tolist(),
                 "k_all": k.tolist(), "v_all": v.tolist(),
                 "weights": weights.tolist(), "out": out.tolist(),
+                "residual": residual.tolist(), "out_display": out_display,
+                "residual_display": residual_display,
             })
         rounds.append(current)
     for layer in range(2):
@@ -162,7 +191,7 @@ def storage(ax, layer, words, xy, width=5.6, new_start=0):
 def overview(trace):
     fig, ax = canvas(w=12, h=8.8, xlim=(0, 13), ylim=(0, 10))
     ax.text(.3, 9.65, "缓存位置：每一层投影后，留下该层自己的 K / V", fontsize=16, weight="bold")
-    ax.text(.3, 9.23, "整数教学模型 · 省略 LayerNorm / MLP，输出投影取恒等 · 每层保存自己的 K / V", fontsize=10, color=C_GRAY)
+    ax.text(.3, 9.23, "整数教学模型 · 输出展开最后位置“是” · 省略 LayerNorm / MLP，输出投影取恒等", fontsize=10, color=C_GRAY)
     for j, word in enumerate(["巴", "黎", "是"]):
         token(ax, word, 1.9 + j * .86, 8.42)
     box(ax, (1.45, 7.38), 3.4, .58, "词嵌入 + 位置嵌入", ec=C_ORANGE, fc="#fff3e6")
@@ -176,8 +205,9 @@ def overview(trace):
                 ec=C_PURPLE if name == "Q" else C_BLUE,
                 fc="#f5effb" if name == "Q" else "#eef4fb")
             arrow(ax, (3.1, y + 1.7), (1.7 + j * 1.45, y + 1.52), lw=1)
-        ax.text(3.1, y + .58, "因果注意力 → 输出 + 残差", ha="center", fontsize=10)
-        ax.text(3.1, y + .2, "本层输出继续交给下一层", ha="center", fontsize=10)
+        result = trace["rounds"][0]["layers"][index]
+        ax.text(3.1, y + .58, f"注意力输出 {result['out_display'][-1]}", ha="center", fontsize=10)
+        ax.text(3.1, y + .2, f"加残差后 {result['residual_display'][-1]}", ha="center", fontsize=10)
         ax.text(6.6, y + 1.85, f"第 {index} 层缓存 · 保存三个位置的 K / V", fontsize=11, color=C_BLUE)
         storage(ax, trace["rounds"][0]["layers"][index], ["巴", "黎", "是"], (6.65, y + .05))
         arrow(ax, (5.55, y + 1.2), (6.5, y + 1.2), color=C_BLUE, label="写入", label_offset=(0, .18))
@@ -221,7 +251,9 @@ def decode_flow(trace):
         ax.text(x + .45, .82, f"{trace['words'][j]}\n{labels[j]}", ha="center", va="top", fontsize=10)
     ax.text(.45, 1.82, "本次 softmax 得到的注意力比例", fontsize=10)
     ax.text(6.35, 2.05, "三个旧位置的向量原样保留，只增加最后一列。", fontsize=10, color=C_GRAY)
-    box(ax, (6.35, .8), 5.75, .83, "按这些比例混合 V → 本次注意力输出", ec=C_PURPLE, fc="#f5effb", fontsize=11)
+    box(ax, (6.35, .8), 5.75, .83,
+        f"注意力输出 {layer['out_display'][-1]}\n加上输入 x = [2, 3] → {layer['residual_display'][-1]}",
+        ec=C_PURPLE, fc="#f5effb", fontsize=11)
     arrow(ax, (4.9, 2.6), (6.2, 1.3), color=C_PURPLE)
     ax.text(6.35, .2, "注意力输出 + 残差 → 第 1 层自己的缓存流程 → 输出头（示意预测“国”）", fontsize=10)
     save(fig, "w3_cache_decode.png", dpi=180)

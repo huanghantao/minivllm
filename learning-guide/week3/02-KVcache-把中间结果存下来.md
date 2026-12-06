@@ -105,6 +105,7 @@ Q 也由输入乘以前面给定的 $W_Q^{(0)}$ 得到。“巴”的输入 `[2,
 
 理解上面的手算后，再看完整模型的分步动画。点“下一步”可以停在每个计算节点，也可以播放完整的两轮前向。
 重点观察每层的 K/V 表：哪些列已经留下，什么时候补进“法”，以及 Q 怎样只参与本次计算。
+每层的输出框会列出注意力输出和加残差后的结果；算完后保留在画面中，便于对照下一层输入。
 数值来自同一组整数参数构成的简化两层模型：只画一个头，省略 LayerNorm、MLP，
 输出投影取恒等映射。第 0 层的注意力输出加上残差，再作为第 1 层输入；
 两层的 K/V 都实际计算并缓存。后续词“法、国”是用来说明时间顺序的假设。
@@ -133,13 +134,17 @@ $$
 例如“巴”的第 1 层 K 为 `[6×2 + 8×1, 6×1 + 8×0] = [20, 6]`，
 V 为 `[6×1 + 8×1, 6×0 + 8×2] = [14, 16]`。这些整数由上一层输出和本层权重实际算出。
 
+对于“是”，第 1 层用相同的比例混合三个 V，注意力输出为
+`[(14+13+14)/3, (16+18+14)/3] = [41/3, 16]`；再加上本层输入 `[7, 7]`，
+得到本层输出 `[62/3, 23]`。动画的输出框也会显示这两份结果。
+
 </details>
 
 <div class="kv-cache-embed">
   <style>
     .kv-cache-embed { container-type: inline-size; }
-    .kv-cache-embed iframe { width: 100%; height: 900px; border: 1px solid #d7dde5; border-radius: 8px; background: transparent; }
-    @container (max-width: 650px) { .kv-cache-embed iframe { height: 1170px; } }
+    .kv-cache-embed iframe { width: 100%; height: 960px; border: 1px solid #d7dde5; border-radius: 8px; background: transparent; }
+    @container (max-width: 650px) { .kv-cache-embed iframe { height: 1230px; } }
   </style>
   <iframe
     src="./interactive/kv-cache-lab.html"
