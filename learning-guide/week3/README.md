@@ -21,7 +21,7 @@ Week 2 你手写了 MiniTransformer，知道了每个词在每一层都要算出
 | 章节 | 一句话内容 |
 |---|---|
 | [第 1 章：浪费在哪——每步重算整段话](./01-浪费在哪-每步重算整段话.md) | 拿笔算一算 naive 生成到底白算了多少 |
-| [第 2 章：KV cache——把中间结果存下来](./02-KVcache-把中间结果存下来.md) | K/V 是每个词的"档案"，实现 `NaiveKVCache.append_and_get` |
+| [第 2 章：KV cache——把中间结果存下来](./02-KVcache-把中间结果存下来.md) | 跟踪 K/V 的计算、保存与复用，实现 `NaiveKVCache.append_and_get` |
 | [第 3 章：prefill 与 decode——一次吃饱与一口一口吃](./03-prefill与decode-一次吃饱与一口一口吃.md) | 实现 `generate_with_cache`，给 `forward` 接上 `use_cache` 路径 |
 | [第 4 章：实测加速与内存账](./04-实测加速与内存账.md) | 实测快 3.0 倍；手算 Qwen3-0.6B 每 token 112 KB |
 | [第 5 章：KV cache 是推理的头号内存](./05-KVcache是推理的头号内存.md) | KV cache 的内存占用怎样约束并发容量 |
