@@ -36,7 +36,7 @@
     #kv-cache-walkthrough .kv-note { margin-top: calc(var(--font-size-base) * .5); }
   </style>
   <div class="kv-heading">
-    <h3 id="kv-phase">第 1 次前向 · 读入提示词</h3>
+    <h3 id="kv-phase">第 1 轮生成 · 读入提示词</h3>
     <span class="text-small text-muted tabular-nums" id="kv-counter">1 / 16</span>
   </div>
   <div class="viz-controls" role="group" aria-label="控制计算过程">
@@ -56,7 +56,7 @@
     // 由 figures/gen_w3_cache_flow.py 重新计算并写入。
     const TRACE = /* TRACE_START */{"words":["巴","黎","是","法"],"heads":1,"head_dim":2,"rounds":[{"input":["巴","黎","是"],"next":"法","layers":[{"x":[[2,3],[1,4],[3,2]],"q":[[2,-2],[1,-1],[3,-3]],"k_new":[[8,3],[9,4],[7,2]],"v_new":[[4,5],[2,5],[6,5]],"k_all":[[8,3],[9,4],[7,2]],"v_all":[[4,5],[2,5],[6,5]],"weights":[[1.0,0.0,0.0],[0.5,0.5,0.0],[0.3333333333333333,0.3333333333333333,0.3333333333333333]],"out":[[4.0,5.0],[3.0,5.0],[4.0,5.0]],"residual":[[6.0,8.0],[4.0,9.0],[7.0,7.0]],"out_display":["[4, 5]","[3, 5]","[4, 5]"],"residual_display":["[6, 8]","[4, 9]","[7, 7]"]},{"x":[[6,8],[4,9],[7,7]],"q":[[2,-2],[5,-5],[0,0]],"k_new":[[20,6],[17,4],[21,7]],"v_new":[[14,16],[13,18],[14,14]],"k_all":[[20,6],[17,4],[21,7]],"v_all":[[14,16],[13,18],[14,14]],"weights":[[1.0,0.0,0.0],[0.9716820814573542,0.028317918542645693,0.0],[0.3333333333333333,0.3333333333333333,0.3333333333333333]],"out":[[14.0,16.0],[13.971682081457354,16.05663583708529],[13.666666666666666,15.999999999999998]],"residual":[[20.0,24.0],[17.971682081457352,25.05663583708529],[20.666666666666664,23.0]],"out_display":["[14, 16]","≈ [13.97, 16.06]","[41/3, 16]"],"residual_display":["[20, 24]","≈ [17.97, 25.06]","[62/3, 23]"]}]},{"input":["法"],"next":"国","layers":[{"x":[[2,3]],"q":[[2,-2]],"k_new":[[8,3]],"v_new":[[4,5]],"k_all":[[8,3],[9,4],[7,2],[8,3]],"v_all":[[4,5],[2,5],[6,5],[4,5]],"weights":[[0.25,0.25,0.25,0.25]],"out":[[4.0,5.0]],"residual":[[6.0,8.0]],"out_display":["[4, 5]"],"residual_display":["[6, 8]"]},{"x":[[6,8]],"q":[[2,-2]],"k_new":[[20,6]],"v_new":[[14,16]],"k_all":[[20,6],[17,4],[21,7],[20,6]],"v_all":[[14,16],[13,18],[14,14],[14,16]],"weights":[[0.3083453609246839,0.07496391722594825,0.3083453609246839,0.3083453609246839]],"out":[[13.925036082774051,15.533237112602528]],"residual":[[19.92503608277405,23.533237112602528]],"out_display":["≈ [13.93, 15.53]"],"residual_display":["≈ [19.93, 23.53]"]}]}]}/* TRACE_END */;
     const NS = 'http://www.w3.org/2000/svg';
-    const operations = ['输入与嵌入', '第 0 层投影', '写入第 0 层缓存', '第 0 层注意力', '第 1 层投影', '写入第 1 层缓存', '第 1 层注意力', '选出下一个词'];
+    const operations = ['输入与嵌入', '第 0 层投影', '写入第 0 层缓存', '第 0 层注意力', '第 1 层投影', '写入第 1 层缓存', '第 1 层注意力', '输出头与选词'];
     const notes = [
       '输入“巴、黎、是”，位置 0、1、2；两层缓存都还是空的。',
       '第 0 层为三个位置计算 Q/K/V；这里只展开最后位置“是”的数值。',
@@ -65,7 +65,7 @@
       '第 0 层的注意力输出加上残差，进入第 1 层；第 0 层 Q 已用完，K/V 仍保留。',
       '第 1 层把自己算出的 K/V 写入自己的缓存，数值与第 0 层不同。',
       '第 1 层完成注意力和残差计算，最后位置的表示交给输出头。',
-      '选出“法”。它还没有作为输入经过模型，所以两层缓存中都没有它的 K/V。',
+      '输出头算出 logits，本次前向结束；生成循环据此选出“法”。它还没有作为输入经过模型，所以缓存中没有它的 K/V。',
       '把上次选出的“法”作为新输入，位置接着用 3；旧三个位置无需再输入。',
       '第 0 层只新算“法”的 Q/K/V；三个旧位置的 K/V 直接保留。',
       '只补进“法”的 K/V。三个旧位置的数值保持不变，缓存长度变成 4。',
@@ -73,7 +73,7 @@
       '“法”的表示进入第 1 层；第 0 层 Q 已用完，第 1 层开始自己的投影。',
       '第 1 层也补进“法”的 K/V；现在两层缓存各有四个位置。',
       '第 1 层用自己的新 Q 读取自己的完整 K/V，再完成本层后续计算。',
-      '选出“国”。两层 K/V 缓存留给下一次前向；Q 不跨前向保存。'
+      '输出头算出 logits，本次前向结束；生成循环据此选出“国”。两层 K/V 缓存留给下一次前向；Q 不跨前向保存。'
     ];
     const previous = root.querySelector('#kv-prev');
     const next = root.querySelector('#kv-next');
@@ -150,7 +150,7 @@
       svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
       svg.style.height = `${H}px`;
       const title = element('title', { id: 'kv-svg-title' });
-      title.textContent = `${round ? '第二次前向，只输入法' : '第一次前向，输入巴黎是'}：${operations[phase]}`;
+      title.textContent = `${round ? '第 2 轮，只输入法' : '第 1 轮，输入巴黎是'}：${operations[phase]}`;
       const desc = element('desc', { id: 'kv-svg-desc' });
       desc.textContent = notes[step] + ' 每层的右侧表格持续显示该层已经保存的 K/V。';
       const defs = element('defs');
@@ -252,7 +252,7 @@
       rect(124, headY + 19, 48, 34, phase === 7 ? color.new : null);
       text(phase === 7 ? data.next : '—', 148, headY + 42, { 'text-anchor': 'middle' });
       if (phase === 7) text('K/V 留在各层，供下一次使用', compact ? 8 : 204, compact ? headY + 74 : headY + 42, { class: 'text-small secondary' });
-      root.querySelector('#kv-phase').textContent = `第 ${round + 1} 次前向 · ${operations[phase]}`;
+      root.querySelector('#kv-phase').textContent = `第 ${round + 1} 轮生成 · ${operations[phase]}`;
       root.querySelector('#kv-counter').textContent = `${step + 1} / 16`;
       root.querySelector('#kv-detail').textContent = notes[step];
       previous.disabled = step === 0;

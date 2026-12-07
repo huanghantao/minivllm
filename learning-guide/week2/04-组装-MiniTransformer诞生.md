@@ -97,7 +97,9 @@ Week 1 你已经在 `last_token_logits` 和 argmax 里用过它了，现在知�
 
 ## 4.4 MiniTransformer.forward：整机总装
 
-你要填的最后一块（`minivllm/model/transformer.py` 里的 `MiniTransformer.forward`）：
+Week 1 的生成循环通过 `model(ids)` 取得词表分数。现在把这次调用的内部过程写进
+`minivllm/model/transformer.py` 的 `MiniTransformer.forward`：先嵌入，依次经过所有层，
+最后用输出头算出 logits。
 
 ```python
 def forward(self, input_ids, past_kv=None, use_cache=False):

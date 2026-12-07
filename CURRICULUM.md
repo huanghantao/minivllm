@@ -282,7 +282,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 01-环境搭建-装好工具先见证奇迹.md | python 版本检查（环境统一 3.12）、`.venv` + `pip install -r requirements.txt`；跑 `IMPL=reference pytest tests` 看全绿（见证终点）；跑 `pytest tests` 看红；pip 安装真实 vLLM（锁定 v0.27.1，macOS 用 GitHub release wheel + vllm-metal，注意 `VLLM_METAL_USE_PAGED_ATTENTION=0`、`VLLM_HOST_IP=127.0.0.1`、必须脚本文件运行）生成第一段话；源码约定框（源码在 venv 的 site-packages 里，定位命令）；图 w1_benchmark.png |
 | 02-PyTorch热身-张量就是数表.md | tensor 创建/索引/矩阵乘/device（mps）；逐个实现 tensor_ops.py；跑 `pytest tests/test_w1.py -k "not generate"` |
 | 03-张量形状-从算法到代码.md | 从算法语义与接收方接口推导形状；索引、补轴、拼接、换轴、广播；四张静态图与五组逐步动画；小张量实验与形状记录 |
-| 04-自回归-一个词一个词蹦出来.md | 下一个词预测；在独立小标题下首次引入隐藏向量，讲清 hidden 的含义、逐层与上下文更新、`hidden_size` 及与模型权重的区别，第 0–3 章不提前使用相关术语；手写 generate_naive（先对 StubHFModel 跑通，再换真实 HF Qwen3）；图 w1_autoregressive.png；跑 `pytest tests/test_w1.py` |
+| 04-自回归-一个词一个词蹦出来.md | 从模型打分与 `model(ids)` 引入前向计算，按一次前向、一轮生成、多轮循环、`no_grad` 的顺序展开；在独立小标题下首次引入隐藏向量，讲清 hidden 的含义、逐层与上下文更新、`hidden_size` 及与模型权重的区别；第 0–3 章使用具体的模型调用描述，不提前使用前向与隐藏向量术语；手写 generate_naive（先对 StubHFModel 跑通，再换真实 HF Qwen3）；图 w1_autoregressive.png；跑 `pytest tests/test_w1.py` |
 | 05-推理引擎是干什么的.md | 训练 vs 推理；吞吐/延迟；vLLM 在生态里的位置；预告 Week 2 |
 
 ### Week 2：手写 mini Transformer——引擎的心脏（⭐⭐）

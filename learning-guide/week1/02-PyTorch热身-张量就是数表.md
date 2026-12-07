@@ -737,7 +737,7 @@ next_token
 | `test_last_token_logits` | `last_token_logits` |
 | `test_count_params` | `count_params`（已给出，本来就绿） |
 
-`test_count_params` 只读取模型构造时已注册的参数，不调用 `forward`，
+`test_count_params` 只读取模型构造时已注册的参数，无需把输入送进模型计算，
 因此不需要提前填写 Week 2 的模型计算方法。
 
 > 💡 你可能会问：CURRICULUM 里说的 `pytest tests/test_w1.py -k tensor` 呢？

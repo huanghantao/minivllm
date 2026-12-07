@@ -132,7 +132,7 @@
       const group = (label, items, cols, kind = 'matrix') => ({ label, items, cols, kind });
       const scenarios = {
         contract: [
-          { title: '一个数字，没有轴', short: '标量', code: 'torch.tensor(42)', shape: [], axes: '0 个轴，1 个元素', groups: [group('标量：没有批次轴或位置轴', tokens.slice(0, 1), 1, 'scalar')], verdict: '尚未满足二维输入接口', detail: '普通 forward 接收 (B, L)。只有数字本身，不能表达两根轴。', bad: true },
+          { title: '一个数字，没有轴', short: '标量', code: 'torch.tensor(42)', shape: [], axes: '0 个轴，1 个元素', groups: [group('标量：没有批次轴或位置轴', tokens.slice(0, 1), 1, 'scalar')], verdict: '尚未满足二维输入接口', detail: 'model(input_ids) 接收 (B, L)。只有数字本身，不能表达两根轴。', bad: true },
           { title: '一维向量，只有一根轴', short: '一维', code: 'torch.tensor([42])', shape: [1], axes: '1 个轴，长度为 1', groups: [group('一维向量：(1,)', tokens.slice(0, 1), 1, 'vector')], verdict: '还缺一根轴', detail: '一个元素不等于一条序列加一个位置。此接口需要两个轴。', bad: true },
           { title: '一条序列，本次一个 token', short: '二维输入', code: 'torch.tensor([[42]])', shape: [1, 1], axes: '批次 B=1 · 位置 L=1', groups: [group('第 0 轴是批次；第 1 轴是位置', tokens.slice(0, 1), 1)], verdict: '满足 (B, L) 接口', detail: '两根轴都保留了，所以写两层列表；数字仍然只有一个。' },
           { title: '一条序列，三个位置', short: '一行三词', code: 'torch.tensor([[42, 17, 9]])', shape: [1, 3], axes: '批次 B=1 · 位置 L=3', groups: [group('同一条序列的三个位置', tokens, 3)], verdict: '沿位置轴排成一行', detail: '只有一条序列，三个 token 属于同一段输入。' },
