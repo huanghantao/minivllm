@@ -8,8 +8,9 @@
 - [第 0 章：总览——vLLM 为什么快](learning-guide/week1/00-总览-vLLM为什么快.md)
 - [第 1 章：环境搭建——装好工具，先见证奇迹](learning-guide/week1/01-环境搭建-装好工具先见证奇迹.md)
 - [第 2 章：PyTorch 热身——张量就是数表](learning-guide/week1/02-PyTorch热身-张量就是数表.md)
-- [第 3 章：自回归——一个词一个词蹦出来](learning-guide/week1/03-自回归-一个词一个词蹦出来.md)
-- [第 4 章：推理引擎是干什么的](learning-guide/week1/04-推理引擎是干什么的.md)
+- [第 3 章：张量形状——从算法到代码](learning-guide/week1/03-张量形状-从算法到代码.md)
+- [第 4 章：自回归——一个词一个词蹦出来](learning-guide/week1/04-自回归-一个词一个词蹦出来.md)
+- [第 5 章：推理引擎是干什么的](learning-guide/week1/05-推理引擎是干什么的.md)
 
 # Week 2：手写 mini Transformer——引擎的心脏
 

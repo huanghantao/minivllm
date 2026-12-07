@@ -15,7 +15,10 @@
 
 - **Python：比较熟。** 类、模块、pip 都会。numpy 见过一点。
 - **PyTorch：基本没用过。** Week 1 第 2 章专门热身（tensor 创建、索引、矩阵乘、device）。
-  之后每个新 torch 操作出现时都要一句话解释（view/transpose/permute/softmax/argmax/cat…）。
+  第 3 章“张量形状——从算法到代码”
+  （`03-张量形状-从算法到代码.md`），用静态图与逐步动画建立语义、轴、接口之间的关系。
+  之后每个新 torch 操作出现时，交代输入与输出的轴含义、变化原因和接收方要求，
+  不能只翻译 API 名称（view/transpose/permute/softmax/argmax/cat…）。
 - **Transformer：比较模糊。** 大概知道"注意力"，公式记不清。Week 2 从零重建，
   不许假设读者记得 Q/K/V。
 - **LLM 推理：没概念。** Week 1 必须从"下一个词预测"讲起，prefill/decode 这些词第一次出现
@@ -97,6 +100,10 @@ minivllm/
 | w1_autoregressive.png | 自回归流程：新词接回输入 | W1 |
 | w1_generate_naive_one_round.png | generate_naive 单轮张量与形状变化 | W1 |
 | w1_generate_naive_loop.png | generate_naive 循环与两条退出路径 | W1 |
+| w1_shape_contract.png | 标量、一维、二维与批次/位置轴的接口约定 | W1 |
+| w1_shape_index.png | 整数索引、切片保轴与 unsqueeze 恢复轴 | W1 |
+| w1_shape_rearrange.png | reshape 与 permute 的元素对应关系 | W1 |
+| w1_shape_broadcast.png | 广播的右对齐规则与每条序列一个偏移 | W1 |
 | w1_benchmark.png | 实测：naive 39 vs vLLM 146 tok/s | W1 |
 | w2_transformer_map.png | MiniTransformer 结构图 | W2 |
 | w2_attention_heatmap.png | 真实注意力权重热力图（因果掩码） | W2 |
@@ -274,8 +281,9 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 00-总览-vLLM为什么快.md | 从"打字机效果"聊起；推理引擎管什么；课程地图（8 周表）；怎么用本教程（战场/参考答案/测试三件套）；承诺"不用懂 CUDA、不用懂操作系统" |
 | 01-环境搭建-装好工具先见证奇迹.md | python 版本检查（环境统一 3.12）、`.venv` + `pip install -r requirements.txt`；跑 `IMPL=reference pytest tests` 看全绿（见证终点）；跑 `pytest tests` 看红；pip 安装真实 vLLM（锁定 v0.27.1，macOS 用 GitHub release wheel + vllm-metal，注意 `VLLM_METAL_USE_PAGED_ATTENTION=0`、`VLLM_HOST_IP=127.0.0.1`、必须脚本文件运行）生成第一段话；源码约定框（源码在 venv 的 site-packages 里，定位命令）；图 w1_benchmark.png |
 | 02-PyTorch热身-张量就是数表.md | tensor 创建/索引/矩阵乘/device（mps）；逐个实现 tensor_ops.py；跑 `pytest tests/test_w1.py -k "not generate"` |
-| 03-自回归-一个词一个词蹦出来.md | 下一个词预测；手写 generate_naive（先对 StubHFModel 跑通，再换真实 HF Qwen3）；图 w1_autoregressive.png；跑 `pytest tests/test_w1.py` |
-| 04-推理引擎是干什么的.md | 训练 vs 推理；吞吐/延迟；vLLM 在生态里的位置；预告 Week 2 |
+| 03-张量形状-从算法到代码.md | 从算法语义与接收方接口推导形状；索引、补轴、拼接、换轴、广播；四张静态图与五组逐步动画；小张量实验与形状记录 |
+| 04-自回归-一个词一个词蹦出来.md | 下一个词预测；手写 generate_naive（先对 StubHFModel 跑通，再换真实 HF Qwen3）；图 w1_autoregressive.png；跑 `pytest tests/test_w1.py` |
+| 05-推理引擎是干什么的.md | 训练 vs 推理；吞吐/延迟；vLLM 在生态里的位置；预告 Week 2 |
 
 ### Week 2：手写 mini Transformer——引擎的心脏（⭐⭐）
 

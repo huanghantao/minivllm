@@ -4,7 +4,7 @@
 > 1. 建立对**张量**（tensor）的第一直觉：它就是一张数表，几维就是几层表格；
 > 2. 学会四样生存技能：**创建、索引、矩阵乘、搬 device**；
 > 3. 亲手实现 `minivllm/tensor_ops.py` 里的 10 个函数，点亮本周第一批绿灯；
-> 4. 为第 3 章埋下关键一发：`last_token_logits`——从模型输出里取出最后位置对所有候选 token 的评分；
+> 4. 为第 4 章埋下关键一发：`last_token_logits`——从模型输出里取出最后位置对所有候选 token 的评分；
 > 5. 学会用 `softmax` 把分数变成比例，理解 `dim` 怎样决定哪些数放在一组计算。
 
 ---
@@ -64,7 +64,7 @@ Week 3 先用 `torch.cat` 逐步拼接，两个版本会让你看到分配内存
 > 💡 你可能会问：为什么默认是 `float32` 小数，不是整数？
 >
 > 因为权重、概率、隐藏向量主要用浮点数表示，本课程的张量热身先用 `float32`。
-> 后面还会见到 `bfloat16`（一半体积、精度略低，跑大模型省内存，第 3 章加载 Qwen3 就用它）
+> 后面还会见到 `bfloat16`（一半体积、精度略低，跑大模型省内存，第 4 章加载 Qwen3 就用它）
 > 和 `int64`（token id 是整数编号）。现在只需记住：**dtype 决定每个格子占多少内存、能装什么样的数。**
 
 ---
@@ -477,7 +477,7 @@ torch.testing.assert_close(one_hot @ embedding_weight, vectors)
 </details>
 
 > 📌 划重点：**查表让每个位置得到一个向量，位置数不变。**
-> 模型怎样把向量进一步变成词表分数，第 3 章再接上。
+> 模型怎样把向量进一步变成词表分数，第 4 章再接上。
 
 ---
 
@@ -515,7 +515,7 @@ def best_device():
 
 > ⚠️ 易踩坑：**两个张量做运算时，必须住在同一个 device 上。**
 > 一个 cpu 张量 @ 一个 mps 张量会直接报错（"Expected all tensors to be on the same device"）。
-> 第 3 章加载真实模型时你会看到：模型 `.to(device)` 搬一次，输入 ids 也 `.to(device)` 搬一次，
+> 第 4 章加载真实模型时你会看到：模型 `.to(device)` 搬一次，输入 ids 也 `.to(device)` 搬一次，
 > 就是为了让他俩住一起。
 
 ---
@@ -718,7 +718,7 @@ next_token
 .venv/bin/pytest tests/test_w1.py -k "not generate"
 ```
 
-`-k "not generate"` 的意思是"跳过名字里带 generate 的测试"（那两条是第 3 章的活）。
+`-k "not generate"` 的意思是"跳过名字里带 generate 的测试"（那两条是第 4 章的活）。
 剩下的 9 条——`test_make_tensor`、`test_zeros_ones`、`test_select_row_column`、
 `test_row_sums_column_means`、`test_matmul`、`test_to_device_roundtrip`、
 `test_best_device_is_valid`、`test_last_token_logits`、`test_count_params`——应该全绿。
@@ -765,4 +765,4 @@ next_token
 
 ---
 
-👉 下一章：[第 3 章：自回归——一个词一个词蹦出来](./03-自回归-一个词一个词蹦出来.md)
+👉 下一章：[第 3 章：张量形状——从算法到代码](./03-张量形状-从算法到代码.md)
