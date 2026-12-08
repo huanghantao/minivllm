@@ -23,8 +23,9 @@
   不许假设读者记得 Q/K/V。
 - **LLM 推理：没概念。** Week 1 必须从"下一个词预测"讲起，prefill/decode 这些词第一次出现
   都要给定义。
-- **操作系统：完全不知道。** Week 4 的分页思想必须用生活类比从零建立（储物柜/停车场），
-  "虚拟内存""页表"这些词要靠类比落地。
+- **内存：理解基本概念。** 读者理解连续存储、空间开销和分配/释放。Week 4 直接从
+  KV cache 的扩容、容量预留和多请求复用切入，讲清固定块分配、块表寻址及其成本；
+  不要求学过完整的操作系统课程，但不再用生活故事重讲内存基础。
 - **数学：弱。** 向量/矩阵乘法用到时一句话带复习（"对应相乘再相加"）；不出现任何证明；
   softmax 第一次出现时给公式 + 直觉。
 - **学习动机：读懂 vLLM 源码 + 亲手写出能跑真实模型的推理引擎。**
@@ -70,7 +71,11 @@ minivllm/
 ## 3. 写作风格（统一要求）
 
 1. **口语化、说人话。** 像一位耐心的朋友在讲解。允许"你可能会想…""慢着！"这类对话感。
-2. **每个概念：生活类比 → 图形直觉 → 严格定义 → 代码 → 验证。** 类比先行，定义殿后。
+2. **从具体问题或现有实现切入，再给出机制、图形/数值例子、代码和验证。**
+   类比只在确实帮助理解新概念时简短使用，不作为每章固定前置步骤，也不替代技术解释。
+   读者的知识起点随课程推进：已学过的张量操作、softmax、logits、KV cache、请求状态等，
+   后续章节直接引用；只有新增用法或边界条件需要展开。避免在后半程重新解释 Python 基础，
+   或继续用吃饭、叫号、储物柜等叙事代替数据流、状态迁移和资源约束。
 3. **多用表格**总结对比、多用编号步骤。
 4. **固定盒子**：
    - `> 📌 对标 vLLM：`——本节内容在真实 vLLM 源码里的对应（给出具体文件路径）；
@@ -92,7 +97,7 @@ minivllm/
 
 - **凡涉及精确坐标、几何位置的图，一律用仓库里已生成的 PNG**，**禁止 ASCII 图**。
 - 图片引用方式（章节在 `learning-guide/weekN/` 下）：
-  `![配图说明](../../figures/out/w4_block_table.png)`
+  `![配图说明](../../figures/out/w4_kv_addressing.png)`
 - 现有图片清单（`figures/out/`）：
 
 | 文件 | 内容 | 归属周 |
@@ -118,8 +123,8 @@ minivllm/
 | w3_recompute_waste.png | naive 每步重算整段的浪费 | W3 |
 | w3_speedup.png | 实测：KV cache 快 3.0 倍 | W3 |
 | w3_memory_bill.png | KV cache 内存账（Qwen3-0.6B） | W3 |
-| w4_fragmentation.png | 连续分配的碎片 vs 分页 | W4 |
-| w4_block_table.png | 逻辑 token → 物理块映射 | W4 |
+| w4_kv_allocation.png | 同一容量布局下连续区间分配与固定块分配的约束 | W4 |
+| w4_kv_addressing.png | 逻辑 token → 物理槽位映射，以及尾块未使用槽位 | W4 |
 | w5_gantt.png | 静态批处理 vs continuous batching 甘特图 | W5 |
 | w5_throughput.png | 实测：批处理吞吐 19.6→62.3 tok/s | W5 |
 | w6_temperature.png | 三种温度的概率分布对比 | W6 |
@@ -309,8 +314,8 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 
 | 文件 | 主题与要点 |
 |---|---|
-| 01-内存碎片-储物柜的智慧.md | 连续分配的洞；固定大小块+页表的分页思想（储物柜类比）；图 w4_fragmentation.png |
-| 02-BlockPool与BlockTable-页表本尊.md | 实现 allocate/free/append_slot/physical_slots；物理槽位公式；图 w4_block_table.png；跑 `pytest tests/test_w4.py -k "pool or block_table"` |
+| 01-内存碎片-连续分配与分页管理.md | 从 NaiveKVCache 的 cat 扩容切入；区分拷贝、外部碎片与容量预留；计算块数与尾块浪费；块表寻址；池预分配、请求分配与调度预留的区别；gather 与分页注意力 kernel 的成本边界；图 w4_kv_allocation.png + w4_kv_addressing.png |
+| 02-BlockPool与BlockTable-页表本尊.md | 实现 allocate/free/append_slot/physical_slots；物理槽位公式；图 w4_kv_addressing.png；跑 `pytest tests/test_w4.py -k "pool or block_table"` |
 | 03-PagedKVCache-写进去读回来.md | write/gather；gather_padded（已给出，讲读）；跑 `pytest tests/test_w4.py -k paged` |
 | 04-模型的分页接口-prefill与decode_batch.md | MiniTransformer 长出引擎接口；slot_mapping 谁负责（调度层）；补 0 对齐+掩码的批量 decode |
 | 05-铁证-分页和不分页一字不差.md | test_paged_equals_naive 对拍实验逐行讲；跑 `pytest tests/test_w4.py` |

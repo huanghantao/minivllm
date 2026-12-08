@@ -10,15 +10,15 @@
 
 ## 4.1 为什么 forward 不够用了
 
-Week 3 的 `forward(input_ids, past_kv, use_cache=True)` 有个隐含假设：**一次只服务一个请求**——`past_kv` 是某个请求专属的 `NaiveKVCache`，里面就是这个请求自己的 K/V。
+Week 3 的 `forward(input_ids, past_kv, use_cache=True)` 接收一份 `NaiveKVCache`，其张量形状为 `(B, H, L, D)`。它能容纳 batch，但同一张量中的序列共用长度维 `L`；当前生成循环按单请求使用，也没有独立管理不同请求的增长与回收。
 
 引擎的世界不是这样的：
 
-- 仓库**全局只有一个**（`PagedKVCache`），所有请求共用；
+- 一个引擎内的请求共享 `PagedKVCache`，各自维护块表和有效长度；
 - 模型算完 K/V，得有人告诉它"**写到哪几个槽位**"——这就是 `slot_mapping`；
 - 算注意力前，得有人告诉它"**这个请求的历史在哪些槽位**"——这就是 `block_table`。
 
-所以模型需要两个新接口，签名里多出这些"仓库通行证"：
+本课程为模型增加两个接口，显式传入写入槽位与历史块映射：
 
 ```python
 prefill(input_ids, kv_cache, slot_mapping, block_table)      # 一个请求的提示词

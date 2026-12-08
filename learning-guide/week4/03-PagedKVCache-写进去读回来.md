@@ -1,16 +1,16 @@
 # 第 3 章：PagedKVCache——写进去，读回来
 
 > 本章你将：
-> 1. 认识所有请求共享的分页仓库：`k_cache` / `v_cache` 的形状为什么是 `(num_blocks, block_size, num_heads, head_dim)`；
+> 1. 确定共享分页缓存的布局：`k_cache` / `v_cache` 的形状与分配容量；
 > 2. 亲手实现 `write` 和 `gather`——上一章的物理槽位公式，在这里变成一行张量索引；
-> 3. 读懂已给好的 `gather_padded`：一批长短不一的请求，怎么补 0 对齐、怎么用掩码装傻；
+> 3. 读懂 `gather_padded` 的补齐与掩码，明确临时张量的额外成本；
 > 4. 跑通 `pytest tests/test_w4.py -k paged`。
 
 ---
 
-## 3.1 仓库的结构：每层一对"柜子墙"
+## 3.1 缓存布局：每层一对预分配张量
 
-上一章的 `BlockPool` 只管编号，真正的 K/V 数据住在 `PagedKVCache` 里。它是**全局唯一**的仓库：不管同时跑几个请求，所有请求、所有层的 K/V 都存在这里，靠槽位号各找各的。
+上一章的 `BlockPool` 只管理块号，K/V 数据保存在 `PagedKVCache` 中。在本课程的一个引擎实例内，各请求共享这个缓存对象，通过各自的块表访问属于自己的槽位。
 
 `__init__` 已经给好，核心就两行：
 
@@ -29,16 +29,16 @@ self.v_cache = [
 读一下这个设计：
 
 - `k_cache` 是一个 **list，一层一个张量**（`v_cache` 同理）。每层一对，和 Week 3 的 `NaiveKVCache` 一样；
-- 每个张量的形状是 `(num_blocks, block_size, num_heads, head_dim)`——四个维度念出来就是："**第几块**里的、**块内第几格**的、**第几个注意力头**的、**head_dim 个数**"。前两维就是储物柜的"第几号柜、柜里第几格"；
-- 开局全部 `torch.zeros`：先把柜子墙砌好，格子空着。
+- 每个张量的四个轴依次是物理块号、块内 token 位置、K/V 头号、头内分量；
+- `torch.zeros` 在初始化时分配整个缓存池的底层张量，之后的块分配只改变请求对槽位的使用权。
 
-仓库一共占多少内存？`2 × num_layers × num_blocks × block_size × num_heads × head_dim × 每个数的字节数`——**开多大就是多大，和有多少请求在跑无关**。这正是"分页"和"按需分配"的差别：柜子墙一次砌好，但空格随领随用，谁走谁还。
+持久缓存的张量容量为 `2 × num_layers × num_blocks × block_size × num_heads × head_dim × 每个元素的字节数`，与当前请求数无关。池预分配与请求按需分块发生在不同层次；请求释放块后，池容量仍然不变。注意力计算的临时张量需要另计。
 
 ## 3.2 公式落地：view 一下，槽位就是下标
 
 上一章我们说：物理槽位 = 块号 × 块大小 + 块内偏移。现在看它怎么变成代码。
 
-张量有个视图操作 `view`：**不改任何数据，只改变"看法"**（Week 1 见过）。对 `(num_blocks, block_size, H, D)` 的张量做 `view(-1, H, D)`（`-1` 表示"这一维多大自己算"），前两维就被压平成一维：
+这里的缓存由 `torch.zeros` 创建为连续张量，可以用 Week 1 的 `view` 将块维和块内位置维合并，不复制数据：
 
 ```python
 flat_k = self.k_cache[layer_idx].view(-1, self.num_heads, self.head_dim)
@@ -90,7 +90,7 @@ def gather(self, layer_idx, slots):
     return flat_k[idx], flat_v[idx]
 ```
 
-`flat_k[idx]` 还是高级索引：`idx = [12, 13, 28]` 就返回这三行拼成的新张量，**顺序按 idx 来**。所以调用方只要把 `BlockTable.physical_slots()`（逻辑顺序的槽位清单）传进来，拿到的就是**逻辑顺序的连续 K/V**——散着存、连着读，上一章承诺的"鱼与熊掌"就在这里兑现。
+`flat_k[idx]` 使用高级索引，`idx = [12, 13, 28]` 就按这个顺序复制三行到新张量。传入 `BlockTable.physical_slots()` 的结果，得到的 K/V 就保持请求的逻辑顺序。这里会复制历史数据，成本随历史长度增长；它与上面的 `view` 共享存储有明确区别。
 
 测试 `test_paged_cache_write_gather_roundtrip` 把这个性质钉得很死：故意用乱序槽位 `[5, 2, 9]` 写入，再按 `[5, 2, 9]` 读回来必须**一字不差**；再换个顺序 `[9, 5]` 去读，回来的就该是换过顺序的那两行。
 
@@ -130,7 +130,7 @@ def gather_padded(self, layer_idx, slot_lists):
 2. 逐个请求 `gather` 出它的真实 K/V，**贴到左边**，右边的剩余位置保持 0；
 3. `mask[b, :len(slots)] = True`：真实数据的位置打 True，补 0 的位置保持 False。
 
-注意这个函数是**建筑在你写的 `gather` 之上**的——你的 `gather` 不对，它也跟着错。这也是为什么测试顺序是先测 `write`/`gather`，再测 `gather_padded`。
+这个函数依赖 `gather` 的顺序正确性。它会分配 `(B, max_len, H, D)` 的 K/V 临时张量，再将逐请求 gather 的结果复制进去；历史长度差异越大，padding 的额外容量越明显。分页池的尾块浪费与这里的临时 padding 开销应分别统计。
 
 看一眼测试 `test_gather_padded` 里的预期，体会"左对齐、右补 0"：往槽位 0~3 写了全 1 的 K，然后 `gather_padded(0, [[0, 1, 2], [3]])`——两个请求，一个 3 个 token、一个 1 个 token。结果：
 
@@ -146,7 +146,7 @@ def gather_padded(self, layer_idx, slot_lists):
 
 > 📌 **对标 vLLM：** 真实 vLLM 的 KV cache 张量形状和我们几乎一样（多了些对 GQA、kv 合并的考虑）。写入动作在真实 vLLM 里是一个 CUDA kernel：`reshape_and_cache`，可以在 `vllm/v1/attention/backends/flash_attn.py` 里看到它的调用——模型每步算完 K/V，kernel 按 `slot_mapping` 把数据原地写进分页仓库，和我们的 `write` 一模一样，只是用 CUDA 写、快得多。
 
-> 📌 **划重点：** 分页仓库 = 每层一对 `(num_blocks, block_size, H, D)` 的张量；`view(-1, H, D)` 一压平，物理槽位直接变成行下标；`write` 用高级索引按槽位写、`gather` 按槽位读，`gather_padded` 再把一批请求补齐对齐。散着存、连着读，存储自由和计算方便两头都占。
+> 📌 **划重点：** 缓存池预分配，块号按请求分配；`view` 共享原存储，槽位号直接用作行下标；`gather` 按逻辑顺序复制读取，`gather_padded` 进一步分配补齐张量。这个实现先验证分页接口与数值行为，读取成本仍需由后续的分页注意力 kernel 优化。
 
 ---
 

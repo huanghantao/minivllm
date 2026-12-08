@@ -33,7 +33,7 @@
 # Week 4：分页——向操作系统借智慧
 
 - [本周导读](learning-guide/week4/README.md)
-- [第 1 章：内存碎片——储物柜的智慧](learning-guide/week4/01-内存碎片-储物柜的智慧.md)
+- [第 1 章：内存碎片——连续分配与分页管理](learning-guide/week4/01-内存碎片-连续分配与分页管理.md)
 - [第 2 章：BlockPool 与 BlockTable——页表本尊](learning-guide/week4/02-BlockPool与BlockTable-页表本尊.md)
 - [第 3 章：PagedKVCache——写进去，读回来](learning-guide/week4/03-PagedKVCache-写进去读回来.md)
 - [第 4 章：模型的分页接口——prefill 与 decode_batch](learning-guide/week4/04-模型的分页接口-prefill与decode_batch.md)
