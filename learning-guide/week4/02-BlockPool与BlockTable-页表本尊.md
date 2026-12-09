@@ -109,7 +109,7 @@ class BlockTable:
 
 ### `append_slot()`：为下一个 token 分配槽位
 
-每来一个 token（prefill 的每个提示词 token、decode 的每个新 token），就调一次 `append_slot()`，它返回这个新 token 该住进的物理槽位：
+每来一个 token（prefill 的每个提示词 token、decode 的每个新 token），就调一次 `append_slot()`。调用前的 `self.num_tokens` 就是新 token 的逻辑位置 `i`，方法为这个位置分配并返回物理槽位：
 
 ```python
 def append_slot(self):
@@ -156,11 +156,11 @@ def physical_slots(self):
     return slots
 ```
 
-`i // block_size` 定位逻辑块，`i % block_size` 给出块内偏移。循环上限是 `num_tokens`，因此不会把尾块尚未使用的槽位加入读取序列。
+这里的 `i` 来自 `range(self.num_tokens)`，依次表示当前请求已占用的位置 `0..num_tokens-1`。`i // block_size` 是逻辑块号 `logical_block`，`i % block_size` 是块内偏移 `offset`；`block_ids` 再将逻辑块号映射到池内的 `block_id`。循环上限是 `num_tokens`，因此不会把尾块尚未使用的槽位加入读取序列。
 
-![逻辑 token 到物理槽位的映射与尾块未使用空间](../../figures/out/w4_kv_addressing.png)
+![完整请求、块表与共享缓存池的全局映射，突出逻辑位置 i=5 到物理槽位29](../../figures/out/w4_kv_addressing.png)
 
-上图就是这一章的完整画面：请求眼里自己是连续的 10 个 token（块大小 4，分成 3 段）；物理上它们散在块 3、块 7、块 1 里；右边的**块表**记着"段 0 → 块 3、段 1 → 块 7、段 2 → 块 1"。`physical_slots()` 做的事，就是顺着这张表把 10 个 token 的槽位挨个翻译出来：`[12, 13, 14, 15, 28, 29, 30, 31, 4, 5]`。
+图中上方是请求的全部 10 个逻辑位置，下方是共享缓存池的 8 个物理块。三条连线表示逻辑块 0、1、2 分别存放在物理块 3、7、1；右侧块表保存这些对应关系。橙色标出了 `i = 5` 的一次换算：逻辑块号为 1、偏移为 1，查表得到物理块号 7，最终槽位为 29。`physical_slots()` 对全部位置执行相同换算，按请求内顺序得到 `[12, 13, 14, 15, 28, 29, 30, 31, 4, 5]`；列表第 5 项就是图中的 29。
 
 ### 两个已给好的方法
 

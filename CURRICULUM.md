@@ -127,7 +127,7 @@ minivllm/
 | w3_speedup.png | 实测：KV cache 快 3.0 倍 | W3 |
 | w3_memory_bill.png | KV cache 内存账（Qwen3-0.6B） | W3 |
 | w4_kv_memory_models.png | 同一组请求在 CPU 按需映射、普通 GPU 预分配与共享块池中的容量关系 | W4 |
-| w4_kv_addressing.png | 逻辑 token → 物理槽位映射，以及尾块未使用槽位 | W4 |
+| w4_kv_addressing.png | 完整逻辑序列、块表与八个物理块的全局映射；在原布局上标注 logical_block、block_id、offset、slot，并高亮 i=5 到槽位29 | W4 |
 | w5_gantt.png | 静态批处理 vs continuous batching 甘特图 | W5 |
 | w5_throughput.png | 实测：批处理吞吐 19.6→62.3 tok/s | W5 |
 | w6_temperature.png | 三种温度的概率分布对比 | W6 |

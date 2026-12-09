@@ -1,11 +1,11 @@
-"""W4：连续区间与固定块分配、逻辑位置到 KV cache 槽位的映射。"""
+"""W4：连续区间分配示意，以及带寻址字段标注的全局块表映射。"""
 
 import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from figures._common import (
-    C_BLUE, C_GRAY, C_GREEN, C_ORANGE, C_PURPLE, C_RED, arrow, save,
+    C_BLUE, C_GREEN, C_ORANGE, C_PURPLE, C_RED, arrow, save,
 )
 
 import matplotlib.pyplot as plt
@@ -47,58 +47,119 @@ def allocation():
 
 
 def addressing():
-    fig, ax = plt.subplots(figsize=(13, 6.5))
-    ax.set_xlim(0, 14)
-    ax.set_ylim(0, 7.6)
-    ax.axis("off")
+    block_size = 4
+    block_ids = [3, 7, 1]
+    num_tokens = 10
+    num_blocks = 8
+    logical_position = 5
+    logical_block, offset = divmod(logical_position, block_size)
+    block_id = block_ids[logical_block]
+    slot = block_id * block_size + offset
+    accent = C_ORANGE
+    ink = "#1e293b"
+    muted = "#64748b"
     colors = [C_BLUE, C_GREEN, C_PURPLE]
-    logical_x, logical_step = 0.65, 0.95
-    physical_x, block_step, slot_width = 0.45, 1.57, 0.34
 
-    ax.text(0.45, 7.15, "逻辑序列：L = 10，block_size = 4", fontsize=14)
-    for i in range(10):
+    fig, ax = plt.subplots(figsize=(13, 7.4))
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 8.4)
+    ax.axis("off")
+
+    def code(x, y, label, size=12, color=ink, **kwargs):
+        ax.text(x, y, label, fontsize=size, color=color,
+                fontfamily="DejaVu Sans Mono", **kwargs)
+
+    ax.text(0.45, 8.0, f"一个请求的逻辑位置 i（L = {num_tokens}，S = {block_size}）",
+            fontsize=14, color=ink)
+    logical_x, logical_step, logical_width = 0.65, 0.95, 0.84
+    logical_y, logical_height = 6.0, 0.85
+    for group in range(len(block_ids)):
+        first = group * block_size
+        length = min(block_size, num_tokens - first)
+        center = logical_x + (first + (length - 1) / 2) * logical_step + logical_width / 2
+        code(center, 7.25, f"logical_block={group}", size=11.3,
+             ha="center", color=colors[group])
+    for i in range(num_tokens):
         x = logical_x + i * logical_step
-        ax.add_patch(Rectangle((x, 5.85), 0.84, 0.78, facecolor=colors[i // 4]))
-        ax.text(x + 0.42, 6.24, str(i), ha="center", va="center", color="white", fontsize=12)
-    for j, (start, length) in enumerate(((0, 4), (4, 4), (8, 2))):
-        center = logical_x + (start + (length - 1) / 2) * logical_step + 0.42
-        ax.text(center, 6.82, f"逻辑块 {j}", ha="center", fontsize=10, color=colors[j])
+        ax.add_patch(Rectangle((x, logical_y), logical_width, logical_height,
+                               facecolor=colors[i // block_size]))
+        code(x + logical_width / 2, logical_y + logical_height / 2,
+             str(i), size=15, color="white", ha="center", va="center")
+        if i == logical_position:
+            ax.add_patch(Rectangle((x - 0.035, logical_y - 0.035),
+                                   logical_width + 0.07, logical_height + 0.07,
+                                   facecolor="none", edgecolor=accent, linewidth=2.7))
+    selected_logical_x = logical_x + logical_position * logical_step + logical_width / 2
+    code(selected_logical_x, 5.45, f"i={logical_position}, offset={offset}", color=accent,
+         ha="center", bbox=dict(facecolor="white", edgecolor="none", pad=2), zorder=6)
 
-    ax.text(12, 6.65, "block_ids", ha="center", fontsize=12)
-    ax.text(12, 5.7, "0 → 3\n1 → 7\n2 → 1", ha="center", va="center", fontsize=12,
-            bbox=dict(boxstyle="round,pad=0.5", facecolor="#f8fafc", edgecolor=C_GRAY))
+    # 保留右侧块表，以及三条逻辑块到物理块的全局映射。
+    table_x, table_width, column_width = 10.65, 2.8, 1.4
+    code(table_x + table_width / 2, 8.0, f"block_ids={block_ids}", size=11.3, ha="center")
+    code(table_x + column_width / 2, 7.4, "logical_block", size=9.8, ha="center", color=muted)
+    code(table_x + 1.5 * column_width, 7.4, "block_id", size=9.8, ha="center", color=muted)
+    for group, physical_block in enumerate(block_ids):
+        y = 6.65 - group * 0.6
+        selected = group == logical_block
+        for column, value in enumerate((group, physical_block)):
+            x = table_x + column * column_width
+            ax.add_patch(Rectangle((x, y), column_width, 0.6,
+                                   facecolor=colors[group],
+                                   edgecolor=accent if selected else "white",
+                                   linewidth=2 if selected else 1))
+            code(x + column_width / 2, y + 0.3, str(value), size=13,
+                 ha="center", va="center", color="white")
 
-    ax.text(0.45, 3.65, "池内存储", fontsize=13)
-    block_to_logical = {3: 0, 7: 1, 1: 2}
-    for block_id in range(8):
-        x0 = physical_x + block_id * block_step
-        logical_block = block_to_logical.get(block_id)
-        for offset in range(4):
-            token = logical_block * 4 + offset if logical_block is not None else None
-            is_tail = token is not None and token >= 10
-            face = "#e5e7eb" if token is None else ("#fef3c7" if is_tail else colors[logical_block])
-            ax.add_patch(Rectangle((x0 + offset * slot_width, 2.15), slot_width - 0.02, 0.85,
-                                   facecolor=face, edgecolor="#94a3b8" if is_tail else "white",
-                                   hatch="///" if is_tail else None))
-            if token is not None and not is_tail:
-                ax.text(x0 + (offset + 0.5) * slot_width, 2.57, str(token),
-                        ha="center", va="center", color="white", fontsize=10)
-        ax.text(x0 + 2 * slot_width, 1.83, f"物理块 {block_id}", ha="center", fontsize=10)
-        ax.text(x0 + 2 * slot_width, 1.48, f"槽位 {block_id * 4}～{block_id * 4 + 3}",
-                ha="center", fontsize=9, color="#475569")
+    physical_x, block_step, slot_width = 0.45, 1.57, 0.34
+    physical_y, physical_height = 2.3, 0.85
+    ax.text(0.45, 4.25, "共享 KV cache 池", fontsize=13, color=ink)
+    ax.text(0.45, 3.85, f"{num_blocks} 块 × {block_size} 槽位", fontsize=11, color=muted)
+    block_to_logical = {physical: logical for logical, physical in enumerate(block_ids)}
+    for physical_block in range(num_blocks):
+        x0 = physical_x + physical_block * block_step
+        group = block_to_logical.get(physical_block)
+        for position_in_block in range(block_size):
+            x = x0 + position_in_block * slot_width
+            cached_i = group * block_size + position_in_block if group is not None else None
+            tail = cached_i is not None and cached_i >= num_tokens
+            face = "#e5e7eb" if group is None else ("#fef3c7" if tail else colors[group])
+            physical_slot = physical_block * block_size + position_in_block
+            ax.add_patch(Rectangle((x, physical_y), slot_width - 0.025, physical_height,
+                                   facecolor=face, edgecolor="#94a3b8" if tail else "white",
+                                   hatch="///" if tail else None))
+            if cached_i is not None and not tail:
+                code(x + (slot_width - 0.025) / 2, physical_y + physical_height / 2,
+                     str(cached_i), size=10.2, color="white", ha="center", va="center")
+            code(x + (slot_width - 0.025) / 2, 1.98, str(physical_slot),
+                 size=9, ha="center", color=accent if physical_slot == slot else muted)
+            if physical_slot == slot:
+                ax.add_patch(Rectangle((x - 0.02, physical_y - 0.025),
+                                       slot_width + 0.015, physical_height + 0.05,
+                                       facecolor="none", edgecolor=accent, linewidth=2.7, zorder=5))
+        code(x0 + block_size * slot_width / 2, 1.5, f"block_id={physical_block}",
+             size=10.3, ha="center", color=ink)
 
-    for j, (start, length, block_id, rad) in enumerate(((0, 4, 3, -0.12), (4, 4, 7, 0.1), (8, 2, 1, 0.18))):
-        x1 = logical_x + (start + (length - 1) / 2) * logical_step + 0.42
-        x2 = physical_x + block_id * block_step + 2 * slot_width
-        arrow(ax, (x1, 5.68), (x2, 3.05), color=colors[j], lw=2,
-              connectionstyle=f"arc3,rad={rad}")
+    for group, physical_block in enumerate(block_ids):
+        first = group * block_size
+        length = min(block_size, num_tokens - first)
+        source_x = logical_x + (first + (length - 1) / 2) * logical_step + logical_width / 2
+        target_x = physical_x + physical_block * block_step + block_size * slot_width / 2
+        bend = 0.16 if group == 0 else -0.12
+        arrow(ax, (source_x, logical_y - 0.14), (target_x, physical_y + physical_height + 0.08),
+              color=colors[group], lw=2.1, connectionstyle=f"arc3,rad={bend}")
 
-    ax.legend(handles=[Patch(facecolor="#e5e7eb", label="空闲块，可分给其他请求"),
-                       Patch(facecolor="#fef3c7", edgecolor="#94a3b8", hatch="///",
-                             label="本请求尾块未使用槽位（2 个）")],
-              loc="lower center", bbox_to_anchor=(0.5, 0.09), ncol=2, frameon=False, fontsize=10)
-    ax.text(7, 0.35, "按逻辑顺序读取槽位：[12, 13, 14, 15, 28, 29, 30, 31, 4, 5]",
-            ha="center", fontsize=12, color="#334155")
+    selected_slot_x = physical_x + block_id * block_step + offset * slot_width + (slot_width - 0.025) / 2
+    code(selected_slot_x + 0.5, 3.7, f"offset={offset}", ha="center", color=accent,
+         bbox=dict(facecolor="white", edgecolor="none", pad=2), zorder=6)
+    arrow(ax, (selected_slot_x + 0.5, 3.57), (selected_slot_x, physical_y + physical_height + 0.04),
+          color=accent, lw=1.6)
+    ax.legend(handles=[Patch(facecolor="#e5e7eb", label="空闲块"),
+                       Patch(facecolor="#fef3c7", edgecolor="#94a3b8", hatch="///", label="尾块未用槽位")],
+              loc="lower left", bbox_to_anchor=(0.02, 0.085), ncol=2, frameon=False, fontsize=10)
+    ax.text(7.05, 0.95, "彩色格内为逻辑位置 i；格下数字为槽位 slot。", fontsize=10.5, color=muted)
+    code(7, 0.25,
+         f"i={logical_position}  →  logical_block={logical_block}  →  block_id={block_id}, offset={offset}"
+         f"  →  slot({logical_position})={slot}", ha="center", size=12, color=accent)
     save(fig, "w4_kv_addressing.png")
 
 
