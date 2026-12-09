@@ -24,8 +24,8 @@
 - **LLM 推理：没概念。** Week 1 必须从"下一个词预测"讲起，prefill/decode 这些词第一次出现
   都要给定义。
 - **内存：理解基本概念。** 读者理解连续存储、空间开销和分配/释放。Week 4 直接从
-  KV cache 的扩容切入，先区分地址预留与存储分配、CPU 按需映射与普通设备缓冲区，
-  再比较共享块池与 GPU VMM，讲清选型前提、块表寻址及其成本；
+  KV cache 的扩容切入，重点讲共享块池、增长与回收、块表寻址及其成本；操作系统分页、
+  设备分配语义和 GPU VMM 的比较作为章末选读，不作为实现主线的先修内容；
   不要求学过完整的操作系统课程，但不再用生活故事重讲内存基础。
 - **数学：弱。** 向量/矩阵乘法用到时一句话带复习（"对应相乘再相加"）；不出现任何证明；
   softmax 第一次出现时给公式 + 直觉。
@@ -77,8 +77,8 @@ minivllm/
    读者的知识起点随课程推进：已学过的张量操作、softmax、logits、KV cache、请求状态等，
    后续章节直接引用；只有新增用法或边界条件需要展开。避免在后半程重新解释 Python 基础，
    或继续用吃饭、叫号、储物柜等叙事代替数据流、状态迁移和资源约束。
-   讨论连续分配和分页时，先说明地址层次、分配接口与比较对象；连续虚拟地址不要求连续
-   物理页，CPU 按需映射也不等于普通设备张量分配。将这些前提融入推导，再引出实现选择。
+   讨论连续分配和分页时，正文说明必要的比较对象和分配层次；操作系统分页、设备接口细节
+   与替代方案放入章末选读。常规练习与后续实现应能在跳过选读的情况下独立完成。
 3. **多用表格**总结对比、多用编号步骤。
 4. **固定盒子**：
    - `> 📌 对标 vLLM：`——本节内容在真实 vLLM 源码里的对应（给出具体文件路径）；
@@ -126,7 +126,7 @@ minivllm/
 | w3_recompute_waste.png | naive 每步重算整段的浪费 | W3 |
 | w3_speedup.png | 实测：KV cache 快 3.0 倍 | W3 |
 | w3_memory_bill.png | KV cache 内存账（Qwen3-0.6B） | W3 |
-| w4_kv_memory_models.png | 同一组请求在 CPU 按需映射、普通 GPU 预分配与共享块池中的容量关系 | W4 |
+| w4_kv_memory_models.png | 章末选读：同一组请求在 CPU 按需映射、普通 GPU 预分配与共享块池中的容量关系 | W4 |
 | w4_kv_addressing.png | 完整逻辑序列、块表与八个物理块的全局映射；在原布局上标注 logical_block、block_id、offset、slot，并高亮 i=5 到槽位29 | W4 |
 | w5_gantt.png | 静态批处理 vs continuous batching 甘特图 | W5 |
 | w5_throughput.png | 实测：批处理吞吐 19.6→62.3 tok/s | W5 |
@@ -317,7 +317,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 
 | 文件 | 主题与要点 |
 |---|---|
-| 01-内存碎片-连续分配与分页管理.md | 从 cat 扩容引出地址预留与实际存储；用 8 GiB 预算、三个上限各 4 GiB 当前各 1 GiB 的请求比较 CPU 按需映射、普通 GPU 预分配和共享块池；比较应用块表与 VMM/vAttention；计算块数与尾块浪费；块表寻址；分配、准入和 gather 的成本；明确 Mac CPU/MPS 的教学验证范围；图 w4_kv_memory_models.png + w4_kv_addressing.png |
+| 01-内存碎片-连续分配与分页管理.md | 正文按 cat 扩容→共享块池与尾块浪费→块表寻址→组件、准入与注意力接口展开；图 w4_kv_addressing.png；常规练习只依赖正文。练习与参考答案后设选读 A（操作系统分页与设备分配，图 w4_kv_memory_models.png）和选读 B（GPU VMM/vAttention 与 Mac 运行边界），支持直接跳到下一章 |
 | 02-BlockPool与BlockTable-页表本尊.md | 实现 allocate/free/append_slot/physical_slots；物理槽位公式；图 w4_kv_addressing.png；跑 `pytest tests/test_w4.py -k "pool or block_table"` |
 | 03-PagedKVCache-写进去读回来.md | write/gather；gather_padded（已给出，讲读）；跑 `pytest tests/test_w4.py -k paged` |
 | 04-模型的分页接口-prefill与decode_batch.md | MiniTransformer 长出引擎接口；slot_mapping 谁负责（调度层）；补 0 对齐+掩码的批量 decode |
