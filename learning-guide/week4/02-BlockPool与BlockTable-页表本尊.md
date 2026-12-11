@@ -42,7 +42,7 @@
 
 ## 2.2 BlockPool：维护空闲块队列
 
-初始化时，池只建立编号为 `0..num_blocks-1` 的空闲队列：
+`BlockPool` 用实例属性 `self._free` 保存当前可分配的物理块号。它是一个 `deque`，初始化时包含 `0..num_blocks-1`；分配从左端取出块号，归还则将块号追加到右端：
 
 ```python
 from collections import deque
@@ -55,7 +55,9 @@ class BlockPool:
         self._free = deque(range(num_blocks))
 ```
 
-`allocate()` 从队首移出一个编号。移出后，它就不能被下一次分配重复取得；队列为空时，通过 `OutOfBlocksError` 报告容量不足。
+`allocate()` 使用 `self._free.popleft()`，从**当前 `BlockPool` 对象的空闲块队列 `self._free`** 的队首（左端）移出一个物理块号，并返回给调用方。例如，本章初始状态下 `pool._free = deque([2, 3])`，调用 `pool.allocate()` 返回块号 `2`，空闲队列随之变为 `deque([3])`。
+
+块 2 已从 `self._free` 中移除，在归还前，后续分配就不会再次取得它。如果 `self._free` 已为空，方法会抛出 `OutOfBlocksError`，表示池内没有可分配的块。
 
 ```python
 def allocate(self):
@@ -68,7 +70,7 @@ def allocate(self):
 
 `OutOfBlocksError` 已定义在同一模块中，是 `RuntimeError` 的子类。这里的分配只转移块的使用权，不创建 K/V 张量。
 
-`free(block_id)` 则把块号放回队尾。重复归还必须在修改队列之前报错，否则同一编号会在队列中出现两次，随后可能被分给两个请求，造成 K/V 覆盖。
+`free(block_id)` 则使用 `self._free.append(block_id)`，把归还的物理块号追加到**同一个空闲块队列 `self._free`** 的队尾（右端）。加入前先检查该块号是否已经在队列中；若已存在就报错，防止重复记录让同一个块被分给两个请求，造成 K/V 覆盖。
 
 ```python
 def free(self, block_id):
@@ -79,7 +81,7 @@ def free(self, block_id):
 
 `BlockPool` 不另外记录“每个块属于哪个请求”；正常调用路径由请求的 `BlockTable` 保存归属，并在结束时归还自己的块。上面的检查能发现重复归还，调用方仍需传入池内合法、由自己持有的块号。
 
-本例中 A、B 完成最初的分配后，空闲队列是 `[2, 3]`。A 再申请一块时取得 2，队列变为 `[3]`。归还时使用 `append`，所以回收后的队列不一定按块号排序。
+分配使用 `popleft`，回收使用 `append`，因此空闲块队列不会在归还块号后重新排序。
 
 两个已给好的查询方法分别是：
 
