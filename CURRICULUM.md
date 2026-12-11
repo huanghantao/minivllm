@@ -128,6 +128,9 @@ minivllm/
 | w3_memory_bill.png | KV cache 内存账（Qwen3-0.6B） | W3 |
 | w4_kv_memory_models.png | 章末选读：同一组请求在 CPU 按需映射、普通 GPU 预分配与共享块池中的容量关系 | W4 |
 | w4_kv_addressing.png | 完整逻辑序列、块表与八个物理块的全局映射；在原布局上标注 logical_block、block_id、offset、slot，并高亮 i=5 到槽位29 | W4 |
+| w4_block_objects.png | A/B 的块表引用同一 BlockPool；明确列表下标、物理块号、请求内位置与池内槽位，尾块用所属块的同色斜纹表示 | W4 |
+| w4_block_addressing.png | 同一组 A/B 请求中，A 的逻辑块通过 [0, 2] 映射到完整四块池；高亮 i=5、logical_block=1、block_id=2、offset=1、slot=9 | W4 |
+| w4_block_lifecycle.png | 同一组请求从 A 长度4到5到6再释放；每一步展示队列、块表和全池槽位，直接画出新占用的槽位8、9及归还后的块 | W4 |
 | w5_gantt.png | 静态批处理 vs continuous batching 甘特图 | W5 |
 | w5_throughput.png | 实测：批处理吞吐 19.6→62.3 tok/s | W5 |
 | w6_temperature.png | 三种温度的概率分布对比 | W6 |
@@ -318,7 +321,7 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 文件 | 主题与要点 |
 |---|---|
 | 01-内存碎片-连续分配与分页管理.md | 正文按 cat 扩容→共享块池与尾块浪费→块表寻址→组件、准入与注意力接口展开；图 w4_kv_addressing.png；常规练习只依赖正文。练习与参考答案后设选读 A（操作系统分页与设备分配，图 w4_kv_memory_models.png）和选读 B（GPU VMM/vAttention 与 Mac 运行边界），支持直接跳到下一章 |
-| 02-BlockPool与BlockTable-页表本尊.md | 实现 allocate/free/append_slot/physical_slots；物理槽位公式；图 w4_kv_addressing.png；跑 `pytest tests/test_w4.py -k "pool or block_table"` |
+| 02-BlockPool与BlockTable-页表本尊.md | 以同一组 A/B 请求串起共享状态与三条约束→BlockPool 分配/回收→append_slot 跨块边界→physical_slots 有序寻址→needed_blocks 尾块预估与请求释放；图 w4_block_objects、w4_block_addressing、w4_block_lifecycle 从参考实现生成，均保留完整块池；区分槽位分配与 K/V 写入、单次失败与批量原子性、can_fit 与追加需求；跑 7 条池/块表测试 |
 | 03-PagedKVCache-写进去读回来.md | write/gather；gather_padded（已给出，讲读）；跑 `pytest tests/test_w4.py -k paged` |
 | 04-模型的分页接口-prefill与decode_batch.md | MiniTransformer 长出引擎接口；slot_mapping 谁负责（调度层）；补 0 对齐+掩码的批量 decode |
 | 05-铁证-分页和不分页一字不差.md | test_paged_equals_naive 对拍实验逐行讲；跑 `pytest tests/test_w4.py` |

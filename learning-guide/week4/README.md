@@ -11,7 +11,7 @@ Week 3 的 KV cache 避免了历史 K/V 的重复计算，但 `NaiveKVCache` 每
 | 章节 | 一句话内容 |
 |---|---|
 | [第 1 章：内存碎片——连续分配与分页管理](./01-内存碎片-连续分配与分页管理.md) | 共享块池、尾块浪费与块表寻址；章末选读讨论操作系统分页及替代方案 |
-| [第 2 章：BlockPool 与 BlockTable——页表本尊](./02-BlockPool与BlockTable-页表本尊.md) | 实现空闲块分配/回收和逻辑位置到物理槽位的映射 |
+| [第 2 章：BlockPool 与 BlockTable——页表本尊](./02-BlockPool与BlockTable-页表本尊.md) | 用同一组请求贯穿共享状态、块分配、槽位追加、有序寻址与回收，配三张全局图 |
 | [第 3 章：PagedKVCache——写进去，读回来](./03-PagedKVCache-写进去读回来.md) | 共享分页缓存：`write` 按槽位写、`gather` 按指定顺序复制读取 |
 | [第 4 章：模型的分页接口——prefill 与 decode_batch](./04-模型的分页接口-prefill与decode_batch.md) | MiniTransformer 长出引擎接口，一批长短不一的请求一起走 |
 | [第 5 章：铁证——分页和不分页一字不差](./05-铁证-分页和不分页一字不差.md) | 对拍实验：换存储方式，生成的词一个都不许变 |
