@@ -133,6 +133,9 @@ minivllm/
 | w4_block_lifecycle.png | 同一组请求从 A 长度4到5到6再释放；每一步展示队列、块表和全池槽位，直接画出新占用的槽位8、9及归还后的块 | W4 |
 | w4_paged_cache_io.png | 第 0 层按 [9, 5] 写入 A、B 两行 K/V，展示全部 16 个槽位和两个请求按逻辑顺序读回的结果 | W4 |
 | w4_paged_cache_batch.png | 按列对齐两个请求的槽位来源、K、V 和 mask，区分池内槽位与批量输出的补齐位置 | W4 |
+| w4_model_batch.png | 跟踪批量输入 [52, 43]、逻辑位置 [5, 1]、写入槽位 [9, 5]、两份历史与贪心输出 [57, 38] | W4 |
+| w4_generation_test.png | 一次 prefill 和五次 decode 的缓存状态，逐行对照连续缓存和分页缓存选出的 token ID | W4 |
+| w4_kv_budget.png | 同一份 16 槽预算，比较独立预分配与按块分配，展示 A 释放后 C 复用不连续的块 | W4 |
 | w5_gantt.png | 静态批处理 vs continuous batching 甘特图 | W5 |
 | w5_throughput.png | 实测：批处理吞吐 19.6→62.3 tok/s | W5 |
 | w6_temperature.png | 三种温度的概率分布对比 | W6 |
@@ -325,9 +328,9 @@ W3 小模型实测：KV cache 快 3.0 倍（4 层 hidden=256 模型，CPU）。
 | 01-内存碎片-连续分配与分页管理.md | 正文按 cat 扩容→共享块池与尾块浪费→块表寻址→组件、准入与注意力接口展开；图 w4_kv_addressing.png；常规练习只依赖正文。练习与参考答案后设选读 A（操作系统分页与设备分配，图 w4_kv_memory_models.png）和选读 B（GPU VMM/vAttention 与 Mac 运行边界），支持直接跳到下一章 |
 | 02-BlockPool与BlockTable-页表本尊.md | 以同一组 A/B 请求串起共享状态与三条约束→BlockPool 分配/回收→append_slot 跨块边界→physical_slots 有序寻址→needed_blocks 尾块预估与请求释放；图 w4_block_objects、w4_block_addressing、w4_block_lifecycle 从参考实现生成，均保留完整块池；区分槽位分配与 K/V 写入、单次失败与批量原子性、can_fit 与追加需求；跑 7 条池/块表测试 |
 | 03-PagedKVCache-写进去读回来.md | 沿用 A、B 的块表布局，按 [9, 5] 写入、按请求读回 6 行和 2 行。用 w4_paged_cache_io 和 w4_paged_cache_batch 讲解 view、索引赋值、gather 与 gather_padded，用 interactive/paged-mask.html 验证掩码的作用。跑 `pytest tests/test_w4.py -k "paged_cache or gather_padded"` |
-| 04-模型的分页接口-prefill与decode_batch.md | MiniTransformer 长出引擎接口；slot_mapping 谁负责（调度层）；补 0 对齐+掩码的批量 decode |
-| 05-铁证-分页和不分页一字不差.md | test_paged_equals_naive 对拍实验逐行讲；跑 `pytest tests/test_w4.py` |
-| 06-PagedAttention到底省了什么.md | 内存利用率→更多并发；真实 vLLM 的 kernel 一句话（我们 gather 成连续再算，真实直接读块） |
+| 04-模型的分页接口-prefill与decode_batch.md | 从 A、B 的模型调用讲清输入 ID、逻辑位置、写入槽位和掩码维度。实现三对方法，用 w4_model_batch 对照一轮输出，另做掩码广播实验 |
+| 05-铁证-分页和不分页一字不差.md | 用 w4_generation_test 跟踪 test_paged_equals_naive 的六步预测。插入 B 暴露位置错误，将合批 logits 逐行与独立前向比较。跑 `pytest tests/test_w4.py` |
+| 06-PagedAttention到底省了什么.md | 用 w4_kv_budget 和 interactive/kv-capacity.html 在 16 槽预算内比较块大小与回收。区分持久存储、gather 临时输出、按块读取和 Week 5 的保守准入 |
 
 ### Week 5：调度器——continuous batching（⭐⭐⭐ 灵魂周之二）
 

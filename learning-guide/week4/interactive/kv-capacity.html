@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16 个槽位能否放下请求 C</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: #192c40;
+    --muted: #50637a;
+    --surface: #fff;
+    --line: #d6e0e9;
+    --soft: #edf2f7;
+    --blue: #1d6ba2;
+    --purple: #7954a6;
+    --green: #237b3e;
+    --warn: #a44908;
+    --warn-bg: #fff3e4;
+    --ok: #0a6e6c;
+    --ok-bg: #e2f5f0;
+    --active: #205b91;
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #eef4fa; --muted: #c1ccdc; --surface: #192535; --soft: #2a394b;
+      --line: #415368; --warn: #ffc386; --warn-bg: #503725;
+      --ok: #8be4c5; --ok-bg: #153f39; --active: #27669e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); }
+  main {
+    margin: auto; max-width: 750px; padding: 14px 16px;
+    background: var(--surface); border-radius: 12px; border: 1px solid var(--line);
+  }
+  header, .controls, .counts, .legend {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  h1 { margin: 0; font-size: 17px; }
+  button {
+    background: var(--surface); color: inherit; border: 1px solid var(--line);
+    border-radius: 6px; min-height: 39px; cursor: pointer; font: inherit;
+  }
+  button:hover { background: var(--soft); }
+  button[aria-pressed="true"] { background: var(--active); color: white; border-color: var(--active); }
+  :focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+  #reset { font-size: 13px; min-height: 34px; padding-inline: 12px; color: var(--muted); }
+  .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+  .controls { font-size: 14px; }
+  .controls label { display: flex; align-items: center; min-height: 34px; gap: 5px; cursor: pointer; }
+  .controls label:first-child { flex: 1; }
+  input { margin: 0; min-width: 0; cursor: pointer; accent-color: var(--active); }
+  input[type=range] { flex: 1; max-width: 245px; width: 0; min-height: 30px; }
+  input[type=checkbox] { width: 18px; height: 18px; }
+  .counts { margin: 12px 0 6px; border-top: 1px solid var(--line); padding-top: 11px; }
+  .counts, .legend { color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+  #pool { display: grid; gap: 9px 5px; grid-template-columns: repeat(16, 1fr); }
+  .block {
+    display: grid; grid-column: span var(--size); gap: 2px;
+    grid-template-columns: repeat(var(--size), minmax(0, 1fr));
+  }
+  .block b { grid-column: 1 / -1; text-align: center; font-size: 13px; font-weight: 500; }
+  .block i {
+    font: 600 13px/35px ui-monospace, monospace; text-align: center;
+    border-radius: 3px; background: var(--soft); color: var(--muted);
+  }
+  .block i[data-owner] { background: var(--block-color); color: #fff; }
+  .block i[data-tail] {
+    background: repeating-linear-gradient(130deg, var(--soft) 0 5px, var(--block-color) 5px 6px);
+  }
+  .legend { margin: 9px 0 12px; }
+  footer { padding: 10px 12px; color: var(--warn); background: var(--warn-bg); border-radius: 6px; }
+  footer.fits { color: var(--ok); background: var(--ok-bg); }
+  footer strong, footer span { display: block; }
+  footer span { font-size: 14px; margin-top: 3px; }
+  @media (max-width: 600px) {
+    main { padding: 10px; }
+    #pool { grid-template-columns: repeat(8, 1fr); }
+    .controls { flex-wrap: wrap; gap: 1px; }
+    .controls label:first-child { flex-basis: 100%; }
+    .controls label:last-child { min-height: 35px; }
+    .legend { gap: 0; flex-direction: column; align-items: flex-start; }
+    .counts { margin-top: 5px; }
+    .sizes { gap: 4px; margin-bottom: 4px; }
+    button { font-size: 14px; padding-inline: 2px; min-height: 44px; }
+    h1 { font-size: 15px; }
+    .block i { font-size: 12px; line-height: 31px; }
+    footer { padding: 8px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>16 个槽位能放下 C 吗？</h1>
+    <button id="reset" type="button">重置</button>
+  </header>
+  <div class="sizes" role="group" aria-label="固定总槽位数，选择每块的容量">
+    <button type="button" value="4" aria-pressed="true">每块 4 槽</button>
+    <button type="button" value="2" aria-pressed="false">每块 2 槽</button>
+    <button type="button" value="8" aria-pressed="false">每块 8 槽</button>
+  </div>
+  <div class="controls">
+    <label>C 的提示词 <input id="length" type="range" min="1" max="8" value="5">
+      <strong id="tokens">5</strong> 个 token</label>
+    <label><input id="release" type="checkbox">释放 A 的块</label>
+  </div>
+  <div class="counts"><span id="held"></span><span id="tail"></span><span id="free"></span></div>
+  <div id="pool" role="img"></div>
+  <div class="legend">
+    <span>斜线表示尾块空位，灰格属于空闲块</span>
+    <span id="queue"></span>
+  </div>
+  <footer aria-live="polite" aria-atomic="true">
+    <strong id="verdict"></strong>
+    <span id="reason"></span>
+  </footer>
+  <noscript>每块 4 槽时，5 个 token 需要两块。释放 A 之前只有一块空闲。</noscript>
+</main>
+<script>
+  const sizes = [...document.querySelectorAll('.sizes button')];
+  const byId = id => document.getElementById(id);
+  const lengthInput = byId('length');
+  const release = byId('release');
+  const pool = byId('pool');
+  let size = 4;
+
+  function render() {
+    const n = Number(lengthInput.value);
+    const blocks = Array.from({length: 16 / size}, () => []);
+    const free = blocks.map((_, i) => i);
+    const tables = {A: [], B: []};
+
+    // 按第 4 章的调用顺序重放分配。每次切换块大小，都从同样的 16 槽开始。
+    function append(request, position) {
+      const table = tables[request];
+      if (position % size === 0) table.push(free.shift());
+      blocks[table.at(-1)].push(request + ':' + position);
+    }
+    for (let i = 0; i < 4; i++) append('A', i);
+    append('B', 0);
+    append('A', 4);
+    append('A', 5);
+    append('B', 1);
+    if (release.checked) {
+      for (const id of tables.A) {
+        blocks[id] = [];
+        free.push(id);
+      }
+    }
+
+    sizes.forEach(b => b.setAttribute('aria-pressed', String(Number(b.value) === size)));
+    byId('tokens').textContent = n;
+    lengthInput.setAttribute('aria-valuetext', n + ' 个 token');
+    const used = blocks.reduce((sum, block) => sum + block.length, 0);
+    const tail = 16 - used - free.length * size;
+    byId('held').textContent = '有效 ' + used + ' 槽';
+    byId('tail').textContent = '尾块空位 ' + tail + ' 槽';
+    byId('free').textContent = '空闲 ' + free.length * size + ' 槽';
+    byId('queue').textContent = '空闲块队列 [' + free.join(', ') + ']';
+
+    pool.replaceChildren();
+    pool.style.setProperty('--size', size);
+    const description = [];
+    blocks.forEach((items, id) => {
+      const group = document.createElement('div');
+      group.className = 'block';
+      const heading = document.createElement('b');
+      heading.textContent = '块 ' + id;
+      group.append(heading);
+      const color = items[0] === 'B:0' ? 'green' : items[0] === 'A:4' ? 'purple' : 'blue';
+      group.style.setProperty('--block-color', 'var(--' + color + ')');
+      description.push('块 ' + id + (items.length ? ' 存放 ' + items.join('、') : ' 空闲'));
+      for (let i = 0; i < size; i++) {
+        const cell = document.createElement('i');
+        if (items[i]) {
+          cell.dataset.owner = items[i][0];
+          cell.textContent = items[i];
+        } else if (items.length) {
+          cell.dataset.tail = '';
+        } else {
+          cell.textContent = '空';
+        }
+        group.append(cell);
+      }
+      pool.append(group);
+    });
+    pool.setAttribute('aria-label', description.join('。'));
+
+    const need = Math.ceil(n / size);
+    const fits = free.length >= need;
+    document.querySelector('footer').classList.toggle('fits', fits);
+    byId('verdict').textContent = (fits ? '能放下' : '放不下') +
+      ' · C 需 ' + need + ' 块，空闲 ' + free.length + ' 块';
+    const slots = fits ? Array.from({length: n}, (_, i) =>
+      free[Math.floor(i / size)] * size + i % size) : [];
+    byId('reason').textContent = fits
+      ? '按队列分配，C 将写入槽位 [' + slots.join(', ') + ']。'
+      : '还差 ' + (need - free.length) + ' 块。' +
+        (tail ? '斜线位置只能留给原请求继续写入。' : '需要等已有请求归还块。');
+  }
+
+  sizes.forEach(button => button.addEventListener('click', () => {
+    size = Number(button.value);
+    render();
+  }));
+  lengthInput.addEventListener('input', render);
+  release.addEventListener('change', render);
+  byId('reset').addEventListener('click', () => {
+    size = 4;
+    lengthInput.value = '5';
+    release.checked = false;
+    render();
+  });
+  render();
+</script>
+</body>
+</html>

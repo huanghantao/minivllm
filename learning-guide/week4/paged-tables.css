@@ -1,0 +1,10 @@
+/* mdBook 侧栏会改变正文宽度，按表格可用空间调整列间距。 */
+@media screen {
+  .table-wrapper { container: paged-table / inline-size; }
+  @container paged-table (max-width: 620px) {
+    .table-wrapper table :is(th, td) { padding: 5px; font-size: 14px; }
+    .table-wrapper th { text-wrap: balance; }
+    .table-wrapper td { text-wrap: pretty; }
+    .table-wrapper code { overflow-wrap: anywhere; }
+  }
+}
