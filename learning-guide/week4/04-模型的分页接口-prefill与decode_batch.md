@@ -84,13 +84,13 @@ def prefill(self, x, kv_cache, slot_mapping, block_table):
 
 **第 2 步：按块表读回来。** `block_table.physical_slots()` 给出该请求**全部** token 的槽位（prefill 场景下正好就是刚写入的那 L 个），`gather` 读回连续的 `(L, H, D)`。
 
-你可能会嘀咕：刚写进去又读回来，不是脱裤子放屁吗？——**在这个玩具实现里确实多此一举**，但请忍住别"优化"掉它。这个"写→读"的循环正是真实引擎的形状：真实 vLLM 的注意力 kernel 就是**只从仓库读**（历史是以前写的，不读仓库拿不到）。我们让 prefill 也走同一条路，是为了让两条路径共用一套存储逻辑，第 5 章的对拍才有意义。
+本章的 prefill 一次处理完整提示词，刚算出的 K/V 已经覆盖全部位置，当前这次注意力可以直接使用它们。写入缓存是为了让后续 decode 能读取这些历史。这里额外调用一次 `gather`，让 prefill 也走一遍第 3 章的块表读取路径，代价是多复制一次提示词的 K/V。
 
 **第 3 步：注意力。** 我们的 `scaled_dot_product_attention`（Week 2 写的）认的形状是 `(B, H, L, D)`，所以用 `permute(1, 0, 2)` 把 H 维换到前面、再 `unsqueeze(0)` 补一个大小为 1 的 batch 维——`permute` 是"按新顺序重排维度"，`unsqueeze` 是"插进一个长度为 1 的维度"。掩码用 Week 2 的因果掩码（不许偷看未来）。算完再把维度换回去、拼回头维度，`o_proj` 输出 `(L, hidden)`。
 
 ## 4.3 decode_batch：一口一口吃（批量版）
 
-decode 阶段的引擎画面：一批请求**同时**各生成一个 token。难点在于它们历史长度不同——A 已有 10 个 token，B 只有 3 个。模型入口：
+沿用第 3 章的两个推理请求。进入这轮 decode 前，A 已缓存 5 个 token，B 已缓存 1 个。调度层为两个请求各追加一个槽位，再按 A、B 的顺序把两个新 token 一起交给模型。
 
 ```python
 @torch.no_grad()
@@ -102,11 +102,12 @@ def decode_batch(self, token_ids, positions, kv_cache, slot_mapping, block_table
     return self._head(x)
 ```
 
-- `token_ids` `(B,)`：每个请求**上一步生成的那个词**（这是本步的输入）；
-- `positions` `(B,)`：每个请求这个新 token 的位置编号——注意**各请求的位置可以不一样**（A 在生成第 11 个词，B 在第 4 个），所以位置必须一个请求一个值；
-- `block_tables`：B 个请求各自的 `BlockTable`（一个 list）。
+- `token_ids` 的形状是 `(B,)`，每一项是对应请求上一步生成的 token ID。本轮的批次大小 `B = 2`。
+- `positions` 给出输入 token 在各自请求内的逻辑位置，本轮是 `[5, 1]`，用于位置嵌入。
+- `slot_mapping` 给出两个新 token 在共享缓存中的写入槽位，本轮是 `[9, 5]`。
+- `block_tables` 按相同的批次顺序保存两张块表。追加后，两份历史槽位列表分别是 `[0, 1, 2, 3, 8, 9]` 和 `[4, 5]`。
 
-注意力层是本章最精彩的部分：
+进入注意力层后，位置嵌入已经包含在 `x` 里。接下来用 `slot_mapping` 写入两行 K/V，再根据 `block_tables` 读回每个请求的历史。
 
 ```python
 def decode_batch(self, x, kv_cache, slot_mapping, block_tables):

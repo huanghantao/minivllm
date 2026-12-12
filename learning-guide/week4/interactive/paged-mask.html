@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>请求 B 的注意力权重 · PagedKVCache</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: #192c40;
+    --subtle: #50637a;
+    --surface: #fff;
+    --line: #d6e0e9;
+    --soft: #f0f4f8;
+    --selected: #205b91;
+    --green: #23803e;
+    --orange: #af4909;
+    --shade: #e7f5eb;
+    --warn: #fff1df;
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #edf2fb;
+      --subtle: #b6c5d5;
+      --surface: #192535;
+      --line: #415368;
+      --soft: #25364a;
+      --selected: #27669e;
+      --green: #7dde95;
+      --orange: #ffb268;
+      --shade: #1b4336;
+      --warn: #503725;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); }
+  main {
+    max-width: 750px; margin: auto; padding: 14px 18px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  }
+  header, footer { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  h1 { margin: 0; font-size: 16px; }
+  header span, th { font-size: 13px; font-weight: 500; color: var(--subtle); }
+  .steps {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    margin: 12px 0 10px;
+  }
+  button {
+    font: inherit; font-size: 14px; cursor: pointer; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface); padding: 7px 3px; min-height: 38px;
+  }
+  button:hover { background: var(--soft); }
+  button[aria-pressed="true"] { color: white; background: var(--selected); border-color: var(--selected); }
+  button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+  table {
+    table-layout: fixed; border-spacing: 3px; text-align: center;
+    width: 100%; font-variant-numeric: tabular-nums;
+  }
+  th:first-child { width: 58px; text-align: left; }
+  th, td { padding: 0; height: 23px; }
+  td { background: var(--soft); border-radius: 3px; }
+  [data-type="real"] { background: var(--shade); color: var(--green); }
+  [data-type="leak"] { background: var(--warn); color: var(--orange); }
+  [data-type="off"] { color: var(--subtle); }
+  .weight { font-weight: 600; }
+  .plot { height: 40px; margin: auto; position: relative; }
+  .plot i {
+    background: currentColor; border-radius: 3px 3px 0 0;
+    position: absolute; width: 48%; left: 26%; bottom: 0;
+    transition: height .25s ease-out;
+  }
+  footer {
+    margin-top: 9px; border-top: 1px solid var(--line);
+    padding-top: 9px; font-size: 14px; flex-wrap: wrap;
+  }
+  output { font-weight: 650; color: var(--green); font-size: 17px; }
+  output.wrong { color: var(--orange); }
+  @media (max-width: 520px) {
+    main { padding: 12px 8px; }
+    h1 { font-size: 15px; }
+    button { font-size: 13px; min-height: 44px; }
+    .steps { gap: 4px; }
+    table { font-size: 13px; border-spacing: 2px; }
+    th { font-size: 12px; }
+    th:first-child { width: 37px; }
+    footer { flex-direction: column-reverse; gap: 4px; font-size: 13px; }
+    output { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .plot i { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>请求 B 的注意力权重</h1>
+    <span>Q = 0</span>
+  </header>
+  <div class="steps" role="group" aria-label="比较三种计算方式">
+    <button type="button" aria-pressed="true">1 单独算 B</button>
+    <button type="button" aria-pressed="false">2 只补零</button>
+    <button type="button" aria-pressed="false">3 加掩码</button>
+  </div>
+  <table aria-label="每列为一个位置，柱高表示 softmax 权重">
+    <thead><tr><th scope="col">位置</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">V</th></tr>
+      <tr><th scope="row">分数</th></tr>
+      <tr><th scope="row">权重</th></tr>
+    </tbody>
+  </table>
+  <footer aria-live="polite" aria-atomic="true">
+    <span id="note"></span><output id="result"></output>
+  </footer>
+  <noscript>单独计算 B 得到 9，只补零得到 3，屏蔽补齐位置后恢复为 9。</noscript>
+</main>
+<script>
+  const buttons = Array.from(document.querySelectorAll('button'));
+  const [positions, values, scores, weights] = document.querySelectorAll('tr');
+  const note = document.querySelector('#note');
+  const result = document.querySelector('#result');
+  const real = [8, 10];
+  const batchLength = 6;
+
+  // 各步保持位置和纵轴比例一致，读者可以直接比较同一列的权重。
+  const columns = Array.from({length: batchLength}, () => {
+    const heading = document.createElement('th');
+    heading.scope = 'col';
+    positions.append(heading);
+    const value = values.insertCell();
+    const score = scores.insertCell();
+    const weight = weights.insertCell();
+    weight.className = 'weight';
+    weight.innerHTML = '<div class="plot" aria-hidden="true"><i></i></div><span></span>';
+    return {heading, value, score, weight, bar: weight.querySelector('i'),
+            fraction: weight.querySelector('span')};
+  });
+
+  function show(step) {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === step)));
+    // Q = 0 时所有未屏蔽的分数相同，权重恰好是有效分母的倒数。
+    const denominator = step === 1 ? batchLength : real.length;
+    columns.forEach(({heading, value, score, weight, bar, fraction}, i) => {
+      const padding = i >= real.length;
+      const absent = padding && step === 0;
+      const masked = padding && step === 2;
+      const type = !padding ? 'real' : step === 1 ? 'leak' : 'off';
+      for (const cell of [value, score, weight]) cell.dataset.type = type;
+      heading.textContent = absent ? '—' : padding ? '补齐' : 'B:' + i;
+      value.textContent = absent ? '—' : (real[i] ?? 0);
+      score.textContent = absent ? '—' : masked ? '−∞' : '0';
+      fraction.textContent = absent ? '—' : masked ? '0' : '1/' + denominator;
+      bar.style.height = (masked || absent ? 0 : 72 / denominator) + 'px';
+    });
+    note.textContent = [
+      '两个真实位置各占一半权重。',
+      '四个补齐位置分走了 2/3 的权重。',
+      '屏蔽补齐位置后，两个真实位置的权重恢复为 1/2。'
+    ][step];
+    result.classList.toggle('wrong', step === 1);
+    const sum = real.reduce((a, b) => a + b, 0);
+    result.textContent = '输出  (' + real.join(' + ') + ') ÷ ' + denominator + ' = ' + sum / denominator;
+  }
+  buttons.forEach((button, i) => {
+    button.addEventListener('click', () => show(i));
+  });
+  show(0);
+</script>
+</body>
+</html>
