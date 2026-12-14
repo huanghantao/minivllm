@@ -2,77 +2,227 @@
 
 > 本章你将
 >
-> 1. 跟踪一次批量 decode，看清两个请求如何共用一层 K/V 缓存。
-> 2. 实现 `PagedKVCache.write` 和 `gather`，分清哪些操作会修改缓存，哪些会复制数据。
-> 3. 读懂 `gather_padded`，用一组数字算出漏掉掩码会怎样改变注意力输出。
+> 1. 用一行 PyTorch 代码，把两个请求的新数据写进不同的槽位。
+> 2. 实现 `write` 和 `gather`，把散在不同块里的 K/V 按原顺序读回来。
+> 3. 亲手算一遍，看看给短请求补几个零，为什么会改变注意力的结果。
 
 ---
 
-两个独立的推理请求 A 和 B 共用一份 KV cache。A 缓存了 6 个 token，第一个放在槽位 0。你从缓存开头连续取出 6 行 K/V，张量形状完全正确，**最后两行却来自 B**。
+上一章，我们给请求 A 的第 6 个 token 找到了一个位置，**槽位 9**。
 
-从哪一行开始读错了？沿着上一章的块表走一遍，就能找到出错的那一步。
+现在模型算出了这个 token 的 K。先把它简化成一个数，假设是 15。
 
-## 3.1 一轮 decode，写两行，读八行
+怎么把 15 放进去？
 
-沿用上一章 2.4 节的块表布局。共享池有 4 个物理块，每块 4 个槽位。A 持有块 0 和 2，B 持有块 1，块 3 仍然空闲。
+## 3.1 先往槽位 9 里放一个数
 
-把时间往前推一轮。A 的 5 个 token 已经占用槽位 `[0, 1, 2, 3, 8]`，B 的 1 个 token 占用槽位 `[4]`。现在两个请求一起执行 decode，各输入一个新 token。逻辑位置 `i` 从 0 开始计数，所以两个新 token 在各自请求中的位置分别是 5 和 1。
-
-调度层依次调用 A、B 各自块表的 `append_slot()`，得到新 token 的写入槽位。追加后再调用 `physical_slots()`，就能拿到包含新位置的完整读取列表。
-
-| 请求 | 位置 `i` | 写入槽位 | 读取槽位 |
-|:---:|:---:|:---:|---|
-| A | 5 | 9 | `[0, 1, 2, 3, 8, 9]` |
-| B | 1 | 5 | `[4, 5]` |
-
-先看模型的第 0 层。每个新 token 在这一层产生一行 K 和一行 V，下文合称一行 K/V。**写入时看本轮输入的行号 `j`，读取时看请求内的逻辑位置 `i`。**
-
-- 写入时，`slot_mapping = [9, 5]`。输入行 0 来自 A，写入槽位 9。输入行 1 来自 B，写入槽位 5。
-- 读取时，A 的 query 需要看到自己的 6 个位置，B 的 query 需要看到自己的 2 个位置。两份读取列表都包含刚写入的那一行。
-
-为了让每个数都能追踪，示例只用一个注意力头，每个头只有一个分量。图中每列放一个位置的 K 和 V，`A:5` 表示请求 A 的逻辑位置 5。试着沿紫色连线，找出输入行 0 的 `(K, V) = (15, 6)` 最后出现在哪里。
-
-![本轮输入 A 的位置 5 和 B 的位置 1 分别写到槽位 9 和 5。完整块池中，A 从块 0 和 2 读出六行，B 从块 1 读出两行。](../../figures/out/w4_paged_cache_io.png)
-
-同一对 `(15, 6)` 从**输入行 0** 写到**槽位 9**，再回到 **A 的第 6 行**（下标 5）。中间的槽位号 9，正是上一章用块号和偏移算出来的。
-
-## 3.2 为什么槽位 9 可以直接当张量下标
-
-`BlockTable` 记录一个请求占用的块号和长度。真正的 K/V 保存在所有请求共享的 `PagedKVCache` 对象中。它的构造函数已经写好，`self.k_cache` 和 `self.v_cache` 各是一个列表，每层各分配一个张量。
+还是那 4 个块，每块 4 个槽位，合起来就是 16 个槽位。先只看一层的 K，打开 Python 就能试。
 
 ```python
-# PagedKVCache.__init__ 中分配缓存的部分
-shape = (num_blocks, block_size, num_heads, head_dim)
-self.k_cache = [
-    torch.zeros(shape, device=device, dtype=dtype)
-    for _ in range(num_layers)
-]
-self.v_cache = [
-    torch.zeros(shape, device=device, dtype=dtype)
-    for _ in range(num_layers)
-]
+import torch
+
+K = torch.zeros(16, dtype=torch.long)
+K[9] = 15
+print(K[9].item())  # 15
 ```
 
-记头数为 `H = num_heads`，每个头的维度为 `D = head_dim`。第 0 层的 K 张量形状是 `(4, 4, H, D)`。前两维选中一个物理块和一个块内偏移，剩下的 `(H, D)` 就是这个 token 在该层所有头的 K。
+上一章先查块表、再算偏移，算出来的槽位号，到这里直接当下标用就行了。
 
-以 A 的位置 5 为例，块号为 2，偏移为 1。块 2 前面有两个完整的块，共 8 个槽位，因此它在展平后的下标是 `2 × 4 + 1 = 9`。
+### 两个请求一起写呢？
+
+让请求 B 也加入这一轮 decode。我们先在 A、B 的块表上各调一次 `append_slot()`，拿到槽位号。模型也按 A、B 的顺序算出两个新的 K。
+
+| 请求 | 新算出的 K | 写到哪个槽位 |
+|:---:|:---:|:---:|
+| A | 15 | 9 |
+| B | 21 | 5 |
+
+两个请求，写两行就够了。
 
 ```python
-# cache 是本例的 PagedKVCache 实例
-layer_k = cache.k_cache[0]                                  # (4, 4, H, D)
-flat_k = layer_k.view(-1, cache.num_heads, cache.head_dim)  # (16, H, D)
-# layer_k[2, 1] 和 flat_k[9] 指向同一行，形状都是 (H, D)
+K[9] = 15
+K[5] = 21
 ```
 
-这里的 `torch.zeros` 创建了连续张量。`view` 把前两维合在一起，`-1` 让 PyTorch 根据元素总数推断出 16。**`flat_k` 与 `layer_k` 共享存储**，写入 `flat_k[9]` 就更新了 `layer_k[2, 1]`。V 也用同一个槽位号。下一层仍用槽位 9，但写入的是那一层自己的张量。
+如果有一百个请求，你可能会写个循环，把每个数和它要去的槽位配成一对。
 
-由此也能算出缓存池占用的内存。每层有 `num_blocks × block_size` 个槽位，每个槽位为 K 和 V 共存放 `2 × H × D` 个元素。再乘以层数和每个元素的字节数，就是初始化时分配的 K/V 张量总大小。请求归还块后，这些存储留在池里供后续请求复用。
+```python
+for slot, k in zip([9, 5], [15, 21]):
+    K[slot] = k
+```
 
-## 3.3 write 按输入顺序写入新行
+同一件事，PyTorch 一行就能写完。
 
-`write(layer_idx, slot_mapping, k, v)` 接收某一层刚算出的 `n` 个 token 的 K/V。`k` 和 `v` 的形状都是 `(n, H, D)`，`slot_mapping` 有 `n` 个槽位号。对于输入行 `j`，`k[j]` 和 `v[j]` 一起写到该层的槽位 `slot_mapping[j]`。
+```python
+K[[9, 5]] = torch.tensor([15, 21])
+```
 
-处理一段长为 `L` 的提示词时，一次写入 `n = L` 行。本轮 decode 有两个请求各输入一个 token，所以 `n = 2`。A 的数据排在 B 前面，目标槽位却更靠后。若单独把 `[9, 5]` 排成 `[5, 9]`，A 的 `(15, 6)` 就会写到 B 的槽位 5，B 的 `(21, 10)` 则会写到 A 的槽位 9。
+留意左边的两层方括号。里面的 `[9, 5]` 是一整个列表，外面的方括号把它当作下标。第一个数 15 去列表里的第一个槽位 9，第二个数 21 去槽位 5。
+
+这种写法叫**高级索引赋值**。两个槽位隔得再远，写法也一样。
+
+### 换个顺序读，会发生什么？
+
+先按写入的顺序读一次，再试着让 B 排在 A 前面。
+
+```python
+print(K[[9, 5]].tolist())
+# [15, 21]
+print(K[[5, 9]].tolist())
+# [21, 15]
+```
+
+缓存里的两个数都没动。交换一下列表里的下标，读出来的顺序就跟着换了。
+
+**你想按什么顺序拿到数据，就按什么顺序给出槽位号。**
+
+那 A 想按顺序拿回自己的 6 个 K，该给出哪几个槽位号？
+
+## 3.2 把 A 散落在两个块里的历史读回来
+
+上一章 2.4 节里，A 拿到了块 0 和块 2，中间的块 1 归 B。那时 A 已经有 6 个位置，B 有 2 个。
+
+这次我们换个顺序，让 A 和 B 在同一轮里各写入自己的最后一个数。写入前，A 已经存了 10 到 14，B 只存了一个 20。写入后，恰好得到上一章的布局。
+
+下面这段可以单独运行。我们直接用块表算好的槽位号，把这一轮从头跑一次。
+
+```python
+import torch
+
+K = torch.zeros(16, dtype=torch.long)
+
+# A 的 14 已经跨到了槽位 8
+K[[0, 1, 2, 3, 8]] = torch.tensor(
+    [10, 11, 12, 13, 14]
+)
+K[4] = 20
+
+# 本轮 A、B 各写一个新数
+K[[9, 5]] = torch.tensor([15, 21])
+
+print(K[:6].tolist())
+# [10, 11, 12, 13, 20, 21]
+```
+
+读了 6 个数，前 4 个都对。**读完 13，怎么就跳到 20 了？**
+
+看下图中间的 K 那一行。找到蓝色的 13，往右挪一格，已经到了绿色的 B。A 的 14 在哪里？
+
+![上方的 15 和 21 分别写入槽位 9 和 5。中间的缓存里，A 的 13 和 14 分处块 0 和块 2。下方按块表读取后，13 和 14 重新相邻。](../../figures/out/w4_paged_cache_io.png)
+
+14 在紫色的块 2 里。读完槽位 3，下一步应该去槽位 8。这正是上一章的 `physical_slots()` 替我们安排好的顺序。
+
+```python
+a_slots = [0, 1, 2, 3, 8, 9]
+b_slots = [4, 5]
+
+print(K[a_slots].tolist())
+# [10, 11, 12, 13, 14, 15]
+print(K[b_slots].tolist())
+# [20, 21]
+```
+
+再看图的左下角，13 和 14 又挨在一起了。
+
+顺便找找开头那个 15。它在图的左上角排第一，沿着紫色箭头写进槽位 9，读回来时排在 A 的最后，正好是第 6 个。图里的 `A:5` 就是这个位置，编号从 0 开始。
+
+### 缓存怎么知道哪些数属于 A？
+
+它根本不知道。翻一下 `PagedKVCache` 的代码就能发现，`write` 和 `gather` 的参数里连请求 ID 都没有。
+
+**块表知道 A 的数据在哪里，缓存拿到槽位号就能存取。**
+
+现在把图里的 V 也算上。每个 token 在这一层都有一份 K 和一份 V，合起来叫一行 K/V。两者用同一个槽位号。算注意力时，每个请求都要读回自己的全部历史，包含刚写的那一行。
+
+| 这一轮 | A | B | 合计 |
+|---|:---:|:---:|:---:|
+| 写入新 K/V | 1 行 | 1 行 | 2 行 |
+| 读回全部 K/V | 6 行 | 2 行 | 8 行 |
+
+这就是这一轮 decode 要做的事。**写进去 2 行，读回来 8 行。**
+
+## 3.3 真实的 K/V 可不止一个数
+
+刚才的 `K[9]` 里只有一个数。下一章的小模型有 4 个注意力头，每个头为这个 token 算出 8 个 K 分量。
+
+现在，槽位 9 里要放一张 4 行、8 列的小表。还能用 `K[9]` 取吗？
+
+可以。只要第一维仍然是槽位，选中它，后面的维度就全跟着回来了。
+
+| 操作 | 刚才的小实验 | 4 个头，每头 8 个分量 |
+|---|---|---|
+| 整层 K 按槽位排开 | `(16,)` | `(16, 4, 8)` |
+| 取一个槽位 `K[9]` | 一个数 | `(4, 8)` |
+| 取两个槽位 `K[[9, 5]]` | `(2,)` | `(2, 4, 8)` |
+
+### 可是，代码里的 K 有四个维度
+
+打开 `minivllm/cache/paged_cache.py`。构造函数已经写好了，每层各有一个 K 张量和一个 V 张量。它们按「块、块内偏移、头、头内分量」存放，形状是 `(4, 4, 4, 8)`。
+
+想继续用槽位号做下标，只要把前两维合起来。4 个块，每块 4 个槽位，正好还原成 16 个槽位。
+
+在项目根目录试一下。这段只用到构造函数，两个 TODO 都空着也能跑。
+
+```python
+from minivllm.cache import paged_cache
+
+cache = paged_cache.PagedKVCache(
+    num_layers=2,
+    num_blocks=4, block_size=4,
+    num_heads=4, head_dim=8,
+)
+
+# (4, 4, 4, 8) 变成 (16, 4, 8)
+layer_k = cache.k_cache[0]
+flat_k = layer_k.view(-1, 4, 8)
+
+# 写进槽位 9，从块 2 的偏移 1 读回
+flat_k[9, 0, 0] = 15
+print(layer_k[2, 1, 0, 0].item())
+# 15.0
+```
+
+找一找图里两个带橙框的 9。左上角按块找，块 2 前面已有 8 个槽位，再偏移 1，正好是 9。下方按槽位找，一步就到了。
+
+![左上角块 2 偏移 1 和下方展平后的槽位 9 指向右上角同一张 4 行 8 列的 K 表。第 0 个头的第 0 个分量被写成了 15。](../../figures/out/w4_paged_cache_view.png)
+
+图右上角展开了这个槽位里的 32 个数。代码里最后两个下标 `0, 0` 选中了第 0 个头的第 0 个分量，所以小表里只有左上角变成了 15。
+
+这里的缓存由 `torch.zeros` 连续分配。`view` 里的 `-1` 让 PyTorch 算出第一维是 16。**`flat_k` 和 `layer_k` 共享存储**，所以从一边写，另一边马上就能读到。
+
+换到第 1 层，A 还是用槽位 9。但那一层有自己的张量，刚才写进去的 15 会跟过去吗？
+
+```python
+layer_1 = cache.k_cache[1]
+print(layer_1[2, 1, 0, 0].item())
+# 0.0
+```
+
+<details>
+<summary>这两层 K/V 一共占多少内存？（选读）</summary>
+
+每层有 16 个槽位。每个槽位放 32 个 K 分量和 32 个 V 分量。默认用 `float32`，每个数占 4 字节。
+
+两层共占 `2 × 16 × (32 + 32) × 4 = 8192` 字节，也就是 8 KiB。请求归还块时，这些存储会留在池里，供下一个请求复用。[第 6 章](./06-PagedAttention到底省了什么.md)还会算一笔读回历史时的临时开销。
+
+</details>
+
+## 3.4 动手写出 `write` 和 `gather`
+
+回到 `minivllm/cache/paged_cache.py` 的两个 TODO。先只看 K，把最关键的两行放在一起。
+
+| 方法 | 核心操作 | 槽位顺序 |
+|---|---|---|
+| `write` | `flat_k[slots] = k` | 本轮输入顺序 |
+| `gather` | `k = flat_k[idx]` | 请求内的顺序 |
+
+看带方括号的那一项。它在等号左边，就往缓存里写。在等号右边，就从缓存里读。V 照着 K 再做一遍。想自己试试的话，现在就可以去填这两个方法了。
+
+### 写入时，跟着输入走
+
+记头数为 `H`，每个头的分量数为 `D`。这一轮有两个新 token，传进来的 `k` 和 `v` 形状都是 `(2, H, D)`。换成一次处理整段提示词的 prefill，有多少个 token，第一维就是多少。
+
+输入第 0 行来自 A，要去槽位 9。第 1 行来自 B，要去槽位 5。按输入顺序把目的地记下来，就是 `slot_mapping = [9, 5]`。
 
 ```python
 def write(self, layer_idx, slot_mapping, k, v):
@@ -83,22 +233,15 @@ def write(self, layer_idx, slot_mapping, k, v):
     flat_v[slots] = v.to(self.dtype)
 ```
 
-`torch.as_tensor` 把调用方传来的列表或张量统一为一维整数索引。本课程把输入和缓存放在同一设备上，`.to(self.dtype)` 将要写入的数据转换成缓存使用的类型。
+把最后两行里的 `slots` 换成 `[9, 5]`，就是 3.1 节的写法。旧的 6 行 K/V 一行也不用搬。
 
-最后两行是 PyTorch 的**高级索引赋值**。把这一轮的数字代进去，`flat_k[[9, 5]] = k` 会把 15 写到槽位 9，把 21 写到槽位 5。其余槽位保持原值。每个新位置都应有独立的目标槽位，调用方通过块表保证这一点。
+> ⚠️ **能把 `[9, 5]` 排成 `[5, 9]` 吗？**
+>
+> 只给槽位号排序，输入的顺序却没变，A 的 15 就写进了 B 的槽位 5。块表给每个新位置分配独立的槽位，调用方还要保证它们和输入行一一对应。
 
-## 3.4 gather 按槽位列表的顺序取回历史
+### 读回来时，跟着请求走
 
-现在可以复现开头的错误了。沿着图里的 K 这一行，比较两种读法。
-
-| 读取方式 | 读到的 K 值 |
-|---|---|
-| `flat_k[:6]`，取池里的前 6 行 | `[10, 11, 12, 13, 20, 21]` |
-| `flat_k[[0, 1, 2, 3, 8, 9]]`，按 A 的块表读取 | `[10, 11, 12, 13, 14, 15]` |
-
-两份结果的形状都是 `(6, H, D)`。分歧出现在读完 13 的那一刻。连续切片接着取槽位 4、5，进入了 B 的块 1。A 的块表告诉我们，**读完槽位 3，下一行该去槽位 8 取**。这样才能接上 14 和 15。
-
-调用方把 `BlockTable.physical_slots()` 返回的列表传给 `gather`。给定长度为 `L` 的列表 `slots`，`gather` 返回两个形状为 `(L, H, D)` 的新张量。输出行 `i` 的 K 和 V 都复制自槽位 `slots[i]`。
+A 要读 6 行，就把 A 的 `physical_slots()` 返回的 6 个槽位传进来。列表里第几个槽位，对应输出的第几行。
 
 ```python
 def gather(self, layer_idx, slots):
@@ -108,32 +251,132 @@ def gather(self, layer_idx, slots):
     return flat_k[idx], flat_v[idx]
 ```
 
-> ⚠️ **这两行代码看起来很像，修改的对象却不同。**
->
-> `flat_k[idx] = k` 直接更新缓存中的指定行。若先写 `tmp = flat_k[idx]`，高级索引读取会创建副本，接着执行 `tmp.copy_(k)` 只会改到副本。可以在章末实验里亲手验证这个差别。
+所以 A 拿到的 K 和 V 形状都是 `(6, H, D)`，B 拿到的都是 `(2, H, D)`。还记得那个 15 吗？它来自输入行 0，写到槽位 9，最后回到 A 的输出行 5。下标从 0 开始，正好是第 6 行。
 
-本轮写入只更新两个槽位，已有 K/V 留在原处。读取时，`gather` 仍要为 A 复制 6 行、为 B 复制 2 行。随着历史变长，读取的成本也会增长。
+两段代码开头的 `torch.as_tensor` 都把槽位列表或张量转成 `torch.long` 类型的整数索引。本课程把输入、索引和缓存放在同一设备上。写入时多出来的 `.to(self.dtype)` 把 K/V 转成缓存使用的数据类型。
 
-## 3.5 gather_padded 把两份历史放进同一个批次
+### 把读回来的 15 改掉，缓存会跟着变吗？
 
-下一章的 `decode_batch` 要把 A 和 B 的注意力放在一起算。A 的 K 有 6 行，B 的 K 只有 2 行，沿批次维直接堆叠时，长度维对不上。
-
-`PagedKVCache` 已经提供了 `gather_padded`。调用方按批次顺序传入每个请求的完整槽位列表，方法把读出的数据左对齐，在右侧补零。用 `B` 表示批次大小，`max_len` 表示本批最长的历史长度。补齐后的 K 和 V 形状都是 `(B, max_len, H, D)`，布尔掩码 `pad_mask` 的形状是 `(B, max_len)`。
+刚才用 `view` 展平缓存，两边看到的是同一份数据。用列表取出六行也会共享存储吗？拿 3.2 节的 `K` 试一下。
 
 ```python
-slot_lists = [[0, 1, 2, 3, 8, 9], [4, 5]]
-k_all, v_all, pad_mask = cache.gather_padded(0, slot_lists)
-# k_all 和 v_all 的形状都是 (2, 6, H, D)
-# pad_mask 的形状是 (2, 6)
+a = K[[0, 1, 2, 3, 8, 9]]
+a[-1] = -1
+
+print(a.tolist())
+# [10, 11, 12, 13, 14, -1]
+print(K[9].item())  # 15
 ```
 
-![批量读取后，A 的六列都来自真实槽位。B 只有前两列来自槽位 4、5，右侧四列的 K 和 V 补零，mask 为 False。](../../figures/out/w4_paged_cache_batch.png)
+15 还在。**用整数列表或一维整数张量做高级索引读取，拿到的是副本。** 改动 `gather` 返回的张量，缓存不会跟着变。
 
-图里有个容易混淆的细节。B 的块 1 只剩 **2 个空槽位**，为什么图里能补 **4 列零**？
+这也解释了一个容易写错的地方。直接写 `flat_k[slots] = k` 会更新缓存。如果先取出 `tmp = flat_k[slots]`，再执行 `tmp.copy_(k)`，改到的就只有副本了。
 
-**补零只发生在这次计算的临时张量里。** 批量输出为 B 留了 6 列，填入两个真实位置后，还差 4 列。整个批次的 K、V 各分配了 `2 × 6 = 12` 行，其中 8 行来自缓存。B 依旧只持有块 1，长度仍然是 2。
+## 3.5 A 有 6 行，B 只有 2 行，怎么一起算？
 
-读下面这段实现时，留意循环中三处相同的 `:len(slots)`。同一个切片决定了 K 和 V 写入的范围，也决定了哪些位置的掩码为 `True`。
+下一章的 `decode_batch` 要让 A 和 B 一起算注意力。先回到每个槽位只装一个 K 和一个 V 的小例子。这次我们盯着 V 看。
+
+| 请求 | 刚从缓存里读回来的 V |
+|:---:|---|
+| A | `[1, 2, 3, 4, 5, 6]` |
+| B | `[8, 10]` |
+
+想用 `torch.stack` 把它们叠成一批，两行得一样长。给 B 的右边补 4 个零，就能和 A 一样排到位置 5。
+
+| 请求 | 0 | 1 | 2 | 3 | 4 | 5 |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| A | 1 | 2 | 3 | 4 | 5 | 6 |
+| B | 8 | 10 | **0** | **0** | **0** | **0** |
+
+K 也一样补齐。现在两个请求各有 6 列了。
+
+> 💡 **B 的块里明明只剩 2 个空槽位，怎么能补 4 列？**
+>
+> 这 4 列只存在于本次计算的临时张量里。我们给 B 留出和 A 一样宽的一行，把 8 和 10 放在左边，右边 4 列留零。缓存池里的 B 依然只占块 1，长度还是 2。
+
+形状对上了。补进去的又全是 0，B 算出来的结果应该和单独算时一样吧？
+
+## 3.6 明明只补了几个 0，怎么连结果都变了？
+
+先让 B 单独算一次。
+
+为了方便口算，我们特意让这个头的查询 `Q = 0`。这样它和每个 K 的点积都是 0，所有位置得分相同。还记得 Week 2 的 softmax 吗？得分相同，权重就平分。
+
+B 只有两个位置，8 和 10 各占一半。输出正好是它们的平均数。
+
+$$
+\frac{8 + 10}{2} = 9
+$$
+
+记住这个 **9**。现在只给 B 的右边补 4 个零，再算一次。
+
+这回有几个位置平分权重？
+
+6 个。两个真实位置也只能各分到六分之一。
+
+$$
+\frac{8 + 10 + 0 + 0 + 0 + 0}{6} = 3
+$$
+
+**输出从 9 变成了 3。** 在这个例子里，补进去的零没改变分子，却改变了分母。
+
+### 怎么让 B 拿回自己的那份权重？
+
+给 B 配一行布尔值，前两个位置填 `True`，后四个填 `False`。这就是补齐掩码 `pad_mask` 里属于 B 的那一行。
+
+```python
+mask_b = [True] * 2 + [False] * 4
+```
+
+在 softmax **之前**，注意力函数把后面四个位置的分数设成负无穷。这样它们的权重都是 0，前两个位置重新各分到一半，输出就回到了 **9**。
+
+在下面的实验里，先点「只补零」，看看 8 和 10 下方的柱子变矮了多少。再点「加掩码」，看看哪四根柱子消失了。
+
+<div class="paged-mask-demo">
+  <style>
+    @media screen and (max-width: 480px) {
+      main:has(.paged-mask-demo) h1 { font-size: clamp(24px, 7.25vw, 32px); text-wrap: balance; }
+      main:has(.paged-mask-demo) h2 { font-size: clamp(20px, 6vw, 24px); }
+      main:has(.paged-mask-demo) pre > code { font-size: clamp(12px, 3.7vw, 14px); padding-inline: 6px; }
+    }
+    main:has(.paged-mask-demo) .table-wrapper { container: paged-kv / inline-size; }
+    @container paged-kv (max-width: 560px) {
+      .table-wrapper table :is(th, td) { padding: 5px 4px; font-size: 14px; text-wrap: balance; }
+      .table-wrapper table:has(th:nth-child(7)) { width: 100%; }
+      table th:first-child { white-space: nowrap; }
+    }
+    .paged-mask-demo { container-type: inline-size; }
+    .paged-mask-demo iframe { display: block; width: 100%; height: 316px; border: 0; }
+    @container (max-width: 580px) { .paged-mask-demo iframe { height: 350px; } }
+    @media print { .paged-mask-demo { display: none; } }
+  </style>
+  <iframe src="./interactive/paged-mask.html" title="比较请求 B 单独计算、只补零和加上掩码时的注意力权重与输出" loading="lazy" sandbox="allow-scripts"></iframe>
+</div>
+
+[单独打开实验，切换三种计算方式](./interactive/paged-mask.html)
+
+**补零让张量的形状对得上，掩码让计算的结果对得上。**
+
+### 回到代码，谁来填这行掩码？
+
+`PagedKVCache` 已经提供了 `gather_padded`。把两个请求的槽位列表合在一起，得到 `slot_lists = [[0, 1, 2, 3, 8, 9], [4, 5]]`。传进去后，它会分别调用你写的 `gather`，把读回来的 K、V 和对应的掩码排好。
+
+先看图里请求 B 的 V 和 mask 两行。找到 8 和 10，正下方是两个 `True`。再往右看，四个补齐位置上方的槽位号全是短横线，它们在缓存里没有对应的槽位。
+
+![A 有六个真实位置，B 只有前两个位置来自槽位 4、5。B 右侧四列的 K 和 V 补零，掩码为 False。](../../figures/out/w4_paged_cache_batch.png)
+
+读这个方法时，先看它怎么填 B 这一行。B 在批次里的下标是 1，只有 `[4, 5]` 两个槽位，所以三个张量都只填前两列。
+
+| 填什么 | 填到哪里 | 填入的值 |
+|---|---|---|
+| K | `k[1, :2]` | 20、21 |
+| V | `v[1, :2]` | 8、10 |
+| 掩码 | `mask[1, :2]` | `True`、`True` |
+
+K 和 V 填到哪里，`True` 就标到哪里。**即使一个真实的 V 恰好是 0，它也会被标为有效。** 右边 4 列没人写入，保留了初始化时的零和 `False`。
+
+<details>
+<summary>展开查看 gather_padded 的完整实现</summary>
 
 ```python
 def gather_padded(self, layer_idx, slot_lists):
@@ -154,50 +397,25 @@ def gather_padded(self, layer_idx, slot_lists):
     return k, v, mask
 ```
 
-循环到请求 B 时，批次下标 `b = 1`，`slots = [4, 5]`。`gather` 复制这两行，循环再把它们填入 `k[1, :2]` 和 `v[1, :2]`。右侧四列保留初始化时的零，`mask[1, 2:]` 保持 `False`。即使某个真实位置的 K 或 V 恰好为零，它仍然有效。
+这里的变量 `B` 表示批次大小，`max_len` 是本批最长的历史长度。循环先用 `gather` 把一个请求的有效历史复制出来，再填进预先分配好的批量张量。轮到请求 B 时，`slots = [4, 5]`，三处 `: len(slots)` 都变成了 `:2`。
 
-## 3.6 为什么补了零还需要掩码
+</details>
 
-把请求 B 单独拿出来算一次。它的两个 V 值是 8 和 10。为了只观察补零的影响，令这个注意力头的查询 `Q = 0`，这样它与每个 K 的点积都为 0。Week 2 讲过，softmax 会给分数相同的位置分配相等的权重。关键就在于，有几个位置来分这份权重？
-
-| 计算方式 | 每个真实位置的权重 | B 的输出 |
-|---|:---:|:---:|
-| 单独算 B | $1/2$ | $(8 + 10) / 2 = 9$ |
-| 只补零 | $1/6$ | $(8 + 10) / 6 = 3$ |
-| 补零并加掩码 | $1/2$ | $(8 + 10) / 2 = 9$ |
-
-**补上的 V 虽然是 0，补齐位置仍会分走 softmax 的权重。** 下一章会将 `pad_mask` 传给注意力函数，在 softmax 之前把无效位置的分数设为负无穷。这样四个补齐位置的权重都为 0，B 的输出就和单独计算时相同。
-
-<div class="paged-mask-demo">
-  <style>
-    main:has(.paged-mask-demo) .table-wrapper { container: paged-kv / inline-size; }
-    @container paged-kv (max-width: 560px) {
-      .table-wrapper table :is(th, td) { padding: 5px 4px; font-size: 14px; text-wrap: balance; }
-      table th:first-child { white-space: nowrap; }
-    }
-    .paged-mask-demo { container-type: inline-size; }
-    .paged-mask-demo iframe { display: block; width: 100%; height: 316px; border: 0; }
-    @container (max-width: 580px) { .paged-mask-demo iframe { height: 350px; } }
-    @media print { .paged-mask-demo { display: none; } }
-  </style>
-  <iframe src="./interactive/paged-mask.html" title="比较请求 B 单独计算、只补零和加上掩码时的注意力权重与输出" loading="lazy" sandbox="allow-scripts"></iframe>
-</div>
-
-[单独打开实验，切换三种计算方式](./interactive/paged-mask.html)
+这一轮有 2 个请求，最长的历史有 6 个位置。返回的 K 和 V 形状都是 `(2, 6, H, D)`，`pad_mask` 的形状是 `(2, 6)`。一共留了 12 个位置，其中 8 个来自缓存，4 个用来补齐。
 
 > 📌 **对照 vLLM 源码**
 >
-> 在本课程使用的 vLLM v0.27.1 中，打开 `vllm/v1/attention/backends/flash_attn.py`。写入时，`do_kv_cache_update` 把 `slot_mapping` 传给 `reshape_and_cache_flash`。读取时，可以看到 `flash_attn_varlen_func` 直接接收缓存张量和 `block_table`。这里的注意力内核能按块表访问数据，省去了本章先把全部历史复制到补齐张量的步骤。
+> 在课程使用的 vLLM v0.27.1 中，打开 `vllm/v1/attention/backends/flash_attn.py`。写入时，`do_kv_cache_update` 也把 `slot_mapping` 交给 `reshape_and_cache_flash`。读取时，留意 `flash_attn_varlen_func` 的参数 `k=key_cache`、`v=value_cache` 和 `block_table=block_table`。这条路径让注意力内核直接按块表找数据，省去了我们先复制、再补齐整批历史的步骤。
 
-回到这一轮 decode，`slot_mapping = [9, 5]` 决定两行新 K/V 写到哪里，两张块表决定每个请求读回哪些行，`pad_mask` 决定这些行里哪些位置参与注意力。下一章会把这三步接到模型的每一层。
+最后再看一眼开头那个 15。它属于 A 的**位置 5**，写进了缓存的**槽位 9**。下一章，我们把这两个编号一起交给模型，看看它们各自被哪一行代码用掉。
 
 ---
 
 ## 动手练习
 
-**1. 实现两个方法。** 在 `minivllm/cache/paged_cache.py` 中完成 `write` 和 `gather`。`gather_padded` 已经写好，会调用你实现的 `gather`。
+**1. 填好两个方法。** 在 `minivllm/cache/paged_cache.py` 中实现 `write` 和 `gather`。可以先写 K，再给 V 加上相同的操作。`gather_padded` 已经写好。
 
-**2. 复现图里的数据。** 在项目根目录运行下面的 Python 代码。为了只验证缓存读写，这里直接使用上一章算出的槽位号，用小整数代替模型投影结果。
+**2. 用自己的缓存跑一轮。** 在项目根目录运行下面的代码。和第一张图一样，每个位置只用一个数表示 K、一个数表示 V。`rows` 给这串数补上大小为 1 的头数和头内分量两个维度。
 
 ```python
 import torch
@@ -210,26 +428,27 @@ cache = PagedKVCache(
 def rows(values):
     return torch.tensor(values, dtype=torch.float32).view(-1, 1, 1)
 
-# 本轮之前，第 0 层已缓存 A 的五行和 B 的一行。
+# 本轮之前，第 0 层已缓存 A 的五行和 B 的一行
 cache.write(
-    0, [0, 1, 2, 3, 8], rows([10, 11, 12, 13, 14]), rows([1, 2, 3, 4, 5]),
+    0, [0, 1, 2, 3, 8],
+    rows([10, 11, 12, 13, 14]), rows([1, 2, 3, 4, 5]),
 )
 cache.write(0, [4], rows([20]), rows([8]))
 
-# 同一轮 decode，输入顺序为 A、B。
+# 这一轮按 A、B 的顺序写入
 cache.write(0, [9, 5], rows([15, 21]), rows([6, 10]))
 a_slots, b_slots = [0, 1, 2, 3, 8, 9], [4, 5]
-flat_k = cache.k_cache[0].view(-1, 1, 1)
-ka, va = cache.gather(0, a_slots)
-print(flat_k[:6, 0, 0].tolist())   # [10.0, 11.0, 12.0, 13.0, 20.0, 21.0]
-print(ka[:, 0, 0].tolist())        # [10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
-assert (ka[5].item(), va[5].item()) == (15, 6)
 
-# 改动读回的副本，再检查第 0 层和第 1 层的槽位 9。
+# 找回 A 的 15，再试着改掉它
+ka, va = cache.gather(0, a_slots)
+print(ka[:, 0, 0].tolist())
+# [10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+assert (ka[5].item(), va[5].item()) == (15, 6)
 ka[5] = -1
-assert flat_k[9].item() == 15
+assert cache.k_cache[0][2, 1].item() == 15
 assert cache.k_cache[1][2, 1].item() == 0
 
+# 一起读，检查 B 的补齐位置
 k_all, v_all, pad_mask = cache.gather_padded(0, [a_slots, b_slots])
 assert v_all[1, :, 0, 0].tolist() == [8, 10, 0, 0, 0, 0]
 assert pad_mask[1].tolist() == [True, True, False, False, False, False]
@@ -243,7 +462,7 @@ assert pad_mask[1].tolist() == [True, True, False, False, False, False]
 
 ## 参考答案
 
-卡住 20 分钟再看 `reference/cache/paged_cache.py`。如果形状正确但值对不上，先检查 A 的输入行 0 是否写到了槽位 9，再检查读回时 A 的输出行 5 是否来自同一个槽位。
+卡住 20 分钟再看 `reference/cache/paged_cache.py`。如果形状正确但值对不上，先查输入行 0 的 15 有没有写进槽位 9，再查 A 的输出行 5 有没有从槽位 9 取回它。
 
 ---
 
