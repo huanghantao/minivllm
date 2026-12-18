@@ -68,15 +68,15 @@ Week 3 的 `forward` 用 `past_kv.seq_len()` 取一个共同的起始位置。�
 下面是表中最后一次调用。前四次的 K/V 已经写好，块表 `a`、`b` 的长度分别是 5 和 1。
 
 ```python
-tables = [a, b]
-token_ids = torch.tensor([52, 43])
-slot_mapping = [bt.append_slot() for bt in tables]  # [9, 5]
-positions = torch.tensor([bt.num_tokens - 1 for bt in tables])  # [5, 1]
+tables = [a, b]  # 2 张块表
+token_ids = torch.tensor([52, 43])  # (2,)
+slot_mapping = [bt.append_slot() for bt in tables]  # 列表 [9, 5]
+positions = torch.tensor([bt.num_tokens - 1 for bt in tables])  # (2,)  [5, 1]
 
 logits = model.decode_batch(
     token_ids, positions, kv_cache, slot_mapping, tables
-)
-next_ids = logits.argmax(dim=-1).tolist()  # [57, 38]
+)  # logits (2, 64)
+next_ids = logits.argmax(dim=-1).tolist()  # argmax 得到 (2,)，转成列表 [57, 38]
 ```
 
 为什么要减 1？`append_slot()` 已经把 A 的长度从 5 增到 6。第 6 个 token 的下标是 5，B 的第 2 个 token 同理，下标是 1。
@@ -91,19 +91,20 @@ next_ids = logits.argmax(dim=-1).tolist()  # [57, 38]
 # MiniTransformer
 @torch.no_grad()
 def prefill(self, input_ids, kv_cache, slot_mapping, block_table):
-    L = input_ids.shape[0]
-    positions = torch.arange(L, device=input_ids.device)
-    x = self._embed(input_ids, positions)
+    L = input_ids.shape[0]  # input_ids (3,)，L = 3
+    positions = torch.arange(L, device=input_ids.device)  # (3,)
+    x = self._embed(input_ids, positions)  # (3, 32)
     for block in self.blocks:
-        x = block.prefill(x, kv_cache, slot_mapping, block_table)
-    return self._head(x[-1])
+        x = block.prefill(x, kv_cache, slot_mapping, block_table)  # (3, 32)
+    return self._head(x[-1])  # x[-1] (32,) → logits (64,)
 
 @torch.no_grad()
 def decode_batch(self, token_ids, positions, kv_cache, slot_mapping, block_tables):
-    x = self._embed(token_ids, positions)
+    # token_ids 和 positions 各 (2,)
+    x = self._embed(token_ids, positions)  # (2, 32)
     for block in self.blocks:
-        x = block.decode_batch(x, kv_cache, slot_mapping, block_tables)
-    return self._head(x)
+        x = block.decode_batch(x, kv_cache, slot_mapping, block_tables)  # (2, 32)
+    return self._head(x)  # (2, 32) → (2, 64)
 ```
 
 最后一行为什么不同？**每个请求只需要最后一个位置的隐藏状态。** 输出头 `_head` 把这一行的 32 个数变成词表里 64 个候选 token 的分数。
@@ -127,14 +128,16 @@ def decode_batch(self, token_ids, positions, kv_cache, slot_mapping, block_table
 ```python
 # DecoderBlock
 def prefill(self, x, kv_cache, slot_mapping, block_table):
+    # x、ln1 输出、注意力输出和残差相加的结果都是 (3, 32)
     x = x + self.attn.prefill(self.ln1(x), kv_cache, slot_mapping, block_table)
-    x = x + self.mlp(self.ln2(x))
-    return x
+    x = x + self.mlp(self.ln2(x))  # (3, 32) → (3, 128) → (3, 32)
+    return x  # (3, 32)
 
 def decode_batch(self, x, kv_cache, slot_mapping, block_tables):
+    # x、ln1 输出、注意力输出和残差相加的结果都是 (2, 32)
     x = x + self.attn.decode_batch(self.ln1(x), kv_cache, slot_mapping, block_tables)
-    x = x + self.mlp(self.ln2(x))
-    return x
+    x = x + self.mlp(self.ln2(x))  # (2, 32) → (2, 128) → (2, 32)
+    return x  # (2, 32)
 ```
 
 </details>
@@ -150,22 +153,27 @@ def decode_batch(self, x, kv_cache, slot_mapping, block_tables):
 ```python
 # MultiHeadAttention
 def prefill(self, x, kv_cache, slot_mapping, block_table):
-    L = x.shape[0]
-    q = self.q_proj(x).view(L, self.num_heads, self.head_dim)
-    k = self.k_proj(x).view(L, self.num_heads, self.head_dim)
-    v = self.v_proj(x).view(L, self.num_heads, self.head_dim)
+    L = x.shape[0]  # x (3, 32)，L = 3
+    # Q、K、V 投影后各为 (3, 32)，view 将 32 拆成 4 个头，每头 8 维
+    q = self.q_proj(x).view(L, self.num_heads, self.head_dim)  # (3, 4, 8)
+    k = self.k_proj(x).view(L, self.num_heads, self.head_dim)  # (3, 4, 8)
+    v = self.v_proj(x).view(L, self.num_heads, self.head_dim)  # (3, 4, 8)
 
+    # K、V 各写 3 行，每行 (4, 8)
     kv_cache.write(self.layer_idx, slot_mapping, k, v)
-    slots = block_table.physical_slots()
-    k_all, v_all = kv_cache.gather(self.layer_idx, slots)
+    slots = block_table.physical_slots()  # 3 个槽位 [0, 1, 2]
+    k_all, v_all = kv_cache.gather(self.layer_idx, slots)  # 各 (3, 4, 8)
 
-    q4 = q.permute(1, 0, 2).unsqueeze(0)
-    k4 = k_all.permute(1, 0, 2).unsqueeze(0)
-    v4 = v_all.permute(1, 0, 2).unsqueeze(0)
-    mask = make_causal_mask(L, L).to(x.device)
+    # permute 后各为 (4, 3, 8)，unsqueeze 再补上批次维
+    q4 = q.permute(1, 0, 2).unsqueeze(0)      # (1, 4, 3, 8)
+    k4 = k_all.permute(1, 0, 2).unsqueeze(0)  # (1, 4, 3, 8)
+    v4 = v_all.permute(1, 0, 2).unsqueeze(0)  # (1, 4, 3, 8)
+    mask = make_causal_mask(L, L).to(x.device)  # (3, 3)
+    # out (1, 4, 3, 8)，注意力权重 (1, 4, 3, 3)
     out, _ = scaled_dot_product_attention(q4, k4, v4, mask)
+    # squeeze → (4, 3, 8)，permute → (3, 4, 8)，reshape → (3, 32)
     out = out.squeeze(0).permute(1, 0, 2).reshape(L, -1)
-    return self.o_proj(out)
+    return self.o_proj(out)  # (3, 32)
 ```
 
 Week 2 的注意力函数按「批次、头、位置、头内分量」接收数据。跟着 `q` 看两步。
@@ -195,21 +203,26 @@ A 有 6 个位置，B 只有 2 个。`gather_padded` 在 B 右边补 4 列零，
 ```python
 # MultiHeadAttention
 def decode_batch(self, x, kv_cache, slot_mapping, block_tables):
-    B = x.shape[0]
-    q = self.q_proj(x).view(B, self.num_heads, 1, self.head_dim)
-    k_new = self.k_proj(x).view(B, self.num_heads, self.head_dim)
-    v_new = self.v_proj(x).view(B, self.num_heads, self.head_dim)
+    B = x.shape[0]  # x (2, 32)，B = 2
+    # Q、K、V 投影后各为 (2, 32)，只有 Q 要保留长度为 1 的查询维
+    q = self.q_proj(x).view(B, self.num_heads, 1, self.head_dim)   # (2, 4, 1, 8)
+    k_new = self.k_proj(x).view(B, self.num_heads, self.head_dim)  # (2, 4, 8)
+    v_new = self.v_proj(x).view(B, self.num_heads, self.head_dim)  # (2, 4, 8)
+    # K、V 各写 2 行，每行 (4, 8)
     kv_cache.write(self.layer_idx, slot_mapping, k_new, v_new)
 
+    # 两个槽位列表，长度分别为 6 和 2
     slot_lists = [bt.physical_slots() for bt in block_tables]
+    # k_all、v_all 各 (2, 6, 4, 8)，pad_mask (2, 6)
     k_all, v_all, pad_mask = kv_cache.gather_padded(self.layer_idx, slot_lists)
-    k_all = k_all.permute(0, 2, 1, 3)
-    v_all = v_all.permute(0, 2, 1, 3)
-    mask = pad_mask.view(B, 1, 1, -1)
+    k_all = k_all.permute(0, 2, 1, 3)  # (2, 6, 4, 8) → (2, 4, 6, 8)
+    v_all = v_all.permute(0, 2, 1, 3)  # (2, 6, 4, 8) → (2, 4, 6, 8)
+    mask = pad_mask.view(B, 1, 1, -1)  # (2, 6) → (2, 1, 1, 6)
 
+    # out (2, 4, 1, 8)，注意力权重 (2, 4, 1, 6)
     out, _ = scaled_dot_product_attention(q, k_all, v_all, mask)
-    out = out.squeeze(2).reshape(B, -1)
-    return self.o_proj(out)
+    out = out.squeeze(2).reshape(B, -1)  # (2, 4, 8) → (2, 32)
+    return self.o_proj(out)  # (2, 32)
 ```
 
 代码中的 `B` 是批次大小，本轮是 2。对照下表，看看 6 个历史位置在哪一维。
@@ -243,11 +256,11 @@ def decode_batch(self, x, kv_cache, slot_mapping, block_tables):
 ```python
 import torch
 
-scores = torch.zeros(2, 4, 1, 6)
-pad_mask = torch.tensor([[True] * 6, [True] * 2 + [False] * 4])
-wrong = scores.masked_fill(~pad_mask, float("-inf"))
-mask = pad_mask.view(2, 1, 1, 6)
-right = scores.masked_fill(~mask, float("-inf"))
+scores = torch.zeros(2, 4, 1, 6)  # (2, 4, 1, 6)
+pad_mask = torch.tensor([[True] * 6, [True] * 2 + [False] * 4])  # (2, 6)
+wrong = scores.masked_fill(~pad_mask, float("-inf"))  # (2, 4, 2, 6)
+mask = pad_mask.view(2, 1, 1, 6)                      # (2, 1, 1, 6)
+right = scores.masked_fill(~mask, float("-inf"))      # (2, 4, 1, 6)
 
 print(tuple(wrong.shape))
 # (2, 4, 2, 6)
